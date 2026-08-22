@@ -1,0 +1,9 @@
+/build/
+/tdd-brief.md
+*.so
+*.o
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+.cache/
