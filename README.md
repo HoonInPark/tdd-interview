@@ -1,37 +1,58 @@
 # tdd-interview
 
-켄트 벡의 *Test-Driven Development: By Example* 절차로 CLI에서 인터뷰한 뒤, 구현 에이전트용 Markdown 브리프를 만듭니다.
+켄트 벡의 *Test-Driven Development: By Example* 절차로 CLI에서 실시간 인터뷰하고, Cursor 에이전트가 그 자리에서 실행합니다.
 
-질문은 한국어입니다. 답은 번역하지 않고 입력한 그대로 저장합니다. 생성되는 브리프는 테스트·테스트 파일·테스트 러너를 쓰지 말라고 지시합니다. 테스트는 사람이 작성합니다.
+질문은 한국어입니다. 사용자는 테스트 명세만 씁니다. 감독 에이전트(Grok Extra High Fast)가 인터뷰하고, 실행 에이전트(Composer 2.5)가 산출물과 테스트를 만듭니다.
+
+- `tdd-brief`: 테스트가 아닌 산출물
+- `tdd-test`: 명세한 테스트만 (빨간 막대). Python은 pytest, C++는 gtest
+- `tdd-green`: 나머지 기존 테스트만 초록
 
 ## 필요 조건
 
-- CMake 3.16 이상
-- C++17 컴파일러
+- Python 3.10 이상
+- `CURSOR_API_KEY` (Cursor Dashboard → Integrations)
+- Cursor Ultra 등 해당 모델에 접근 가능한 구독
 
-## 빌드
+## 설치
+
+레포에서 한 번:
 
 ```bash
-cmake -S . -B build
-cmake --build build
+python3 -m pip install --user .
+# 또는
+pipx install .
 ```
 
-실행 파일은 `build/tdd-interview`입니다. 같은 디렉터리의 `libtdd-interview.so`가 필요합니다.
+그다음 어디서든:
+
+```bash
+tdd-interview
+```
+
+`~/.local/bin`이 PATH에 있어야 합니다. 레포 안에서 `tdd-interview install`을 실행해도 됩니다.
 
 ## 사용
 
 ```bash
-./build/tdd-interview
-./build/tdd-interview --output PATH
-./build/tdd-interview --help
+export CURSOR_API_KEY=cursor_...
+tdd-interview
+tdd-interview --cwd PATH
+tdd-interview --help
+tdd-interview /resume
+tdd-interview /resume --last
+tdd-interview /resume --all
+tdd-interview /resume <id>
 ```
 
-- 인자 없음: `./tdd-brief.md`에 씁니다. 파일이 이미 있으면 실패합니다.
-- `--output PATH`: 해당 경로에 씁니다. 파일이 있어도 덮어씁니다.
-- 인터뷰가 끝나면 출력 경로를 한 줄로 인쇄합니다.
+- 인자 없음: 현재 디렉터리를 증분 루트로 인터뷰를 시작합니다.
+- `--cwd PATH`: 그 경로를 증분 루트로 씁니다.
+- 인터뷰에서 `/`를 치면 Codex처럼 명령 목록이 뜨고 화살표로 고릅니다 (`/resume`, `/quit`, `/help`).
+- `/resume`: Codex/Claude와 같이 **현재 디렉터리** 세션만 보여 줍니다. 검색·Cwd/All·Active/Archived·Updated/Created를 바꿀 수 있습니다.
+- `/resume --all`: 모든 디렉터리 세션을 보여 줍니다.
+- `/resume --last`: 현재 디렉터리에서 가장 최근 세션입니다 (`--all`이면 전역 최근).
+- `/resume <id>`: 현재 디렉터리를 먼저 찾고, 없으면 전역에서 하나일 때만 고릅니다.
+- 세션은 `~/.tdd-interview/sessions/`에 남습니다.
+- 끝내려면 `종료` 또는 `/quit`를 입력합니다.
 
-10단계 질문(증분 목표, 테스트 목록, 첫 테스트, Assert First, 공개 API, 초록 전략, 리팩터링, YAGNI, 구현 제약, 비-테스트 산출물)을 순서대로 답하면 브리프가 나옵니다. 테스트 목록은 한 줄에 이름 하나, 빈 줄로 끝냅니다.
-
-## 브리프를 에이전트에 넘길 때
-
-생성된 Markdown을 구현 에이전트에게 주고, 테스트 이외(CMake, 헤더, 구현, 앱 골격 등)만 작성하게 하면 됩니다. 테스트는 인터뷰에서 정한 목록으로 직접 작성합니다.
+로컬 Cursor 에이전트를 띄웁니다. 프로젝트/유저 `.cursor/agents` 룰은 읽지 않습니다.
