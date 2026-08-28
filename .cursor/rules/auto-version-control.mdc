@@ -1,0 +1,19 @@
+---
+description: This repo auto-manages git. Commit finished work without waiting to be asked.
+alwaysApply: true
+---
+
+# Automatic version control (this repo only)
+
+This workspace overrides the default "commit only when the user asks" habit.
+
+After you finish a unit of work that changes this repo (feature, fix, config, tests, docs):
+
+1. Run `git status`, `git diff`, and `git log` (recent messages) in parallel.
+2. Stage only the files from **this session's work**. Leave pre-existing / unrelated WIP unstaged.
+3. Never stage secrets (`.env`, credentials, keys, tokens) or generated junk.
+4. Commit with a 1–2 sentence why-focused message via HEREDOC. Do not skip hooks.
+5. Do not push, force-push, amend a pushed commit, or change git config.
+6. Do not ask the user whether to commit.
+
+Do not create empty commits. If the only leftover files are unrelated WIP or secrets, leave them unstaged and say so.
