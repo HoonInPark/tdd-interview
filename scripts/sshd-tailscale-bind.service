@@ -1,0 +1,11 @@
+[Unit]
+Description=Bind classic sshd to the Tailscale IPv4 only
+After=tailscaled.service
+Wants=tailscaled.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sshd-bind-tailscale
+
+[Install]
+WantedBy=multi-user.target
