@@ -22,6 +22,9 @@ class Session:
     completed: bool
     summary: str
     created_at: str = ""
+    repo_url: str = ""
+    runtime: str = ""
+    starting_ref: str = ""
 
     def to_json(self) -> dict:
         return {
@@ -32,6 +35,9 @@ class Session:
             "created_at": self.created_at or self.updated_at,
             "completed": self.completed,
             "summary": self.summary,
+            "repo_url": self.repo_url,
+            "runtime": self.runtime,
+            "starting_ref": self.starting_ref,
         }
 
     @staticmethod
@@ -45,6 +51,9 @@ class Session:
             created_at=str(data.get("created_at") or updated),
             completed=bool(data.get("completed", False)),
             summary=str(data.get("summary", "")),
+            repo_url=str(data.get("repo_url", "")),
+            runtime=str(data.get("runtime", "")),
+            starting_ref=str(data.get("starting_ref", "")),
         )
 
 
@@ -61,7 +70,12 @@ def _now() -> tuple[str, str]:
     return compact, iso
 
 
-def create(cwd: str) -> Session:
+def create(
+    cwd: str,
+    repo_url: str = "",
+    starting_ref: str = "",
+    runtime: str = "cloud",
+) -> Session:
     root = session_root()
     root.mkdir(parents=True, exist_ok=True)
     compact, iso = _now()
@@ -76,6 +90,9 @@ def create(cwd: str) -> Session:
         created_at=iso,
         completed=False,
         summary="(미작성)",
+        repo_url=repo_url,
+        runtime=runtime,
+        starting_ref=starting_ref,
     )
     save(session)
     return session

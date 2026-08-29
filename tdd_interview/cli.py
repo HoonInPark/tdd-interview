@@ -5,6 +5,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from tdd_interview import auth
 from tdd_interview import session
 from tdd_interview import tui
 
@@ -14,17 +15,26 @@ HELP = """사용법: tdd-interview [--cwd PATH]
        tdd-interview /resume --last
        tdd-interview /resume --all
        tdd-interview /resume <id>
+       tdd-interview login
+       tdd-interview logout
+       tdd-interview status
        tdd-interview install
-  --cwd PATH     인터뷰하는 증분 루트. 기본은 현재 디렉터리.
+       tdd-interview remote [args]
+  --cwd PATH     중계기에서 세션을 구분하는 경로. 실행은 클라우드 VM. 기본은 현재 디렉터리.
   /resume        현재 디렉터리 세션 목록에서 이어갑니다 (Codex/Claude와 동일).
   /resume --last 현재 디렉터리에서 가장 최근 세션을 이어갑니다.
   /resume --all  모든 디렉터리 세션을 보여 줍니다.
   /resume <id>   해당 세션(또는 고유 접두사). 현재 디렉터리를 먼저 보고,
                  없으면 전역에서 하나일 때만 고릅니다.
+  login          브라우저에서 Cursor 계정으로 로그인합니다.
+  logout         저장된 SDK 로그인을 지웁니다.
+  status         로그인 상태를 봅니다.
   install        PATH에 tdd-interview를 넣습니다 (어디서든 실행).
+  remote         tmux 헬퍼 tdd-remote 를 실행합니다.
   --help         이 도움말을 출력합니다.
 세션은 ~/.tdd-interview/sessions/ 에 저장됩니다.
-CURSOR_API_KEY 가 필요합니다.
+인증: tdd-interview login (권장) 또는 CURSOR_API_KEY.
+CLI에 아이디/비밀번호를 넣는 방식은 공식 지원이 아닙니다.
 테스트: Python은 pytest, C++는 gtest.
 """
 
@@ -65,6 +75,18 @@ def parse_args(argv: list[str]) -> Parsed:
             continue
         if not saw_resume and arg == "install":
             parsed.mode = "install"
+            i += 1
+            continue
+        if not saw_resume and arg == "login":
+            parsed.mode = "login"
+            i += 1
+            continue
+        if not saw_resume and arg == "logout":
+            parsed.mode = "logout"
+            i += 1
+            continue
+        if not saw_resume and arg in ("status", "whoami"):
+            parsed.mode = "status"
             i += 1
             continue
         if not saw_resume and arg in ("resume", "/resume"):
@@ -144,16 +166,51 @@ def run_turn(agent: object, prompt: str) -> int:
     return 0
 
 
-def start_prompt(cwd: str) -> str:
+def start_prompt(cwd: str, repo_url: str = "", starting_ref: str = "") -> str:
     from tdd_interview.prompts import SUPERVISOR
 
+    if repo_url:
+        workspace = "Cursor cloud VM (clone of " + repo_url
+        if starting_ref:
+            workspace += " at " + starting_ref
+        workspace += ")"
+    else:
+        workspace = "Cursor cloud VM (empty workspace; no git remote)"
     return (
         SUPERVISOR
         + "\n\n---\n"
-        + "Start the live TDD interview now. Increment cwd: "
+        + "Start the live TDD interview now. Execution workspace is the "
+        + workspace
+        + ". Relay --cwd "
         + cwd
-        + ". Ask the first question in Korean. Do not launch a worker until "
-        + "the user has given enough specification. Do not edit files."
+        + " is identity only (session filter/resume on this host), not a "
+        + "writable increment root. Workers must write, compile, test, and "
+        + "run only on the VM. Python=pytest, C++=gtest. Ask the first "
+        + "question in Korean. Do not launch a worker until the user has "
+        + "given enough specification. Do not edit files."
+    )
+
+
+def uses_cloud_runtime(state: session.Session) -> bool:
+    if state.agent_id.startswith("bc-"):
+        return True
+    return state.runtime == "cloud"
+
+
+def cloud_options(
+    api_key: str,
+    state: session.Session,
+    repo_url: str = "",
+    starting_ref: str = "",
+):
+    from tdd_interview.agents import agent_options
+
+    return agent_options(
+        api_key,
+        repo_url=repo_url or state.repo_url,
+        starting_ref=starting_ref or state.starting_ref,
+        session_id=state.id,
+        cwd=state.cwd,
     )
 
 
@@ -267,11 +324,45 @@ def install_command() -> int:
     return 0
 
 
+def exec_remote(remote_args: list[str]) -> int:
+    import shutil
+
+    helper = shutil.which("tdd-remote")
+    if helper is None:
+        root = repo_root()
+        if root is not None:
+            candidate = root / "scripts" / "tdd-remote.sh"
+            if candidate.is_file():
+                helper = str(candidate)
+    if helper is None:
+        print(
+            "tdd-remote 헬퍼가 없습니다. scripts/tdd-remote.sh 를 "
+            "~/.local/bin/tdd-remote 로 연결하세요.",
+            file=sys.stderr,
+        )
+        return 1
+    os.execv(helper, [helper, *remote_args])
+    return 1
+
+
 def require_api_key() -> str | None:
-    key = os.environ.get("CURSOR_API_KEY", "").strip()
+    key = auth.resolve_api_key()
     if key:
         return key
-    print("CURSOR_API_KEY가 없습니다.", file=sys.stderr)
+    if tui.is_tty():
+        print("Cursor 로그인이 필요합니다.", file=sys.stderr)
+        if auth.login() != 0:
+            return None
+        key = auth.resolve_api_key()
+        if key:
+            return key
+        print("로그인 후에도 인증을 읽지 못했습니다.", file=sys.stderr)
+        return None
+    print(
+        "인증이 없습니다. tdd-interview login 을 실행하거나 "
+        "CURSOR_API_KEY 를 설정하세요.",
+        file=sys.stderr,
+    )
     return None
 
 
@@ -331,6 +422,8 @@ def interview_loop(
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv[1:]
+    if argv and argv[0] == "remote":
+        return exec_remote(list(argv[1:]))
     parsed = parse_args(list(argv))
     if parsed.help:
         sys.stdout.write(HELP)
@@ -340,6 +433,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if parsed.mode == "install":
         return install_command()
+    if parsed.mode == "login":
+        return auth.login()
+    if parsed.mode == "logout":
+        return auth.logout()
+    if parsed.mode == "status":
+        return auth.print_status()
 
     api_key = require_api_key()
     if api_key is None:
@@ -351,24 +450,43 @@ def main(argv: list[str] | None = None) -> int:
         print("cursor-sdk가 없습니다. tdd-interview install", file=sys.stderr)
         return 1
 
-    from tdd_interview.agents import agent_options
+    from tdd_interview.agents import repo_create_hint, resolve_repo
 
     if parsed.mode == "new":
         cwd = str(Path(parsed.cwd).expanduser().resolve())
         if not Path(cwd).is_dir():
             print("증분 루트가 없습니다: " + cwd, file=sys.stderr)
             return 1
-        state = session.create(cwd)
-        options = agent_options(api_key, cwd)
+        repo_url, starting_ref = resolve_repo(cwd)
+        state = session.create(
+            cwd,
+            repo_url=repo_url,
+            starting_ref=starting_ref,
+            runtime="cloud",
+        )
+        options = cloud_options(
+            api_key,
+            state,
+            repo_url=repo_url,
+            starting_ref=starting_ref,
+        )
         try:
             with Agent.create(options) as agent:
                 persist_agent(state, agent)
-                code, nxt = interview_loop(agent, state, start_prompt(cwd))
+                code, nxt = interview_loop(
+                    agent,
+                    state,
+                    start_prompt(cwd, repo_url=repo_url, starting_ref=starting_ref),
+                )
             if nxt is None:
                 return code
             state = nxt
         except CursorAgentError as err:
             print(f"기동 실패: {err}", file=sys.stderr)
+            if repo_url:
+                hint = repo_create_hint(api_key, repo_url)
+                if hint:
+                    print(hint, file=sys.stderr)
             return 1
 
     else:
@@ -381,11 +499,17 @@ def main(argv: list[str] | None = None) -> int:
         if not state.agent_id:
             print("세션에 agent_id가 없습니다.", file=sys.stderr)
             return 1
+        if not uses_cloud_runtime(state):
+            print(
+                "이 중계기에서는 로컬 실행이 꺼져 있습니다. 새 인터뷰를 시작하세요.",
+                file=sys.stderr,
+            )
+            return 1
         cwd = state.cwd
         if not Path(cwd).is_dir():
             print("증분 루트가 없습니다: " + cwd, file=sys.stderr)
             return 1
-        options = agent_options(api_key, cwd)
+        options = cloud_options(api_key, state)
         try:
             with Agent.resume(state.agent_id, options) as agent:
                 persist_agent(state, agent)

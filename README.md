@@ -1,6 +1,6 @@
 # tdd-interview
 
-켄트 벡의 *Test-Driven Development: By Example* 절차로 CLI에서 실시간 인터뷰하고, Cursor 에이전트가 그 자리에서 실행합니다.
+켄트 벡의 *Test-Driven Development: By Example* 절차로 CLI에서 실시간 인터뷰하고, 세션마다 Cursor 클라우드 VM에서 실행합니다.
 
 질문은 한국어입니다. 사용자는 테스트 명세만 씁니다. 감독 에이전트(Grok Extra High Fast)가 인터뷰하고, 실행 에이전트(Composer 2.5)가 산출물과 테스트를 만듭니다.
 
@@ -11,8 +11,10 @@
 ## 필요 조건
 
 - Python 3.10 이상
-- `CURSOR_API_KEY` (Cursor Dashboard → Integrations)
+- Cursor 계정 (브라우저 로그인) 또는 `CURSOR_API_KEY`
 - Cursor Ultra 등 해당 모델에 접근 가능한 구독
+
+아이디/비밀번호를 CLI에 직접 넣는 방식은 공식 Agent API가 아닙니다. Cursor 웹 로그인(브라우저) 또는 Dashboard API 키를 씁니다.
 
 ## 설치
 
@@ -35,18 +37,25 @@ tdd-interview
 ## 사용
 
 ```bash
-export CURSOR_API_KEY=cursor_...
+tdd-interview login
 tdd-interview
 tdd-interview --cwd PATH
 tdd-interview --help
+tdd-interview status
+tdd-interview logout
 tdd-interview /resume
 tdd-interview /resume --last
 tdd-interview /resume --all
 tdd-interview /resume <id>
 ```
 
-- 인자 없음: 현재 디렉터리를 증분 루트로 인터뷰를 시작합니다.
-- `--cwd PATH`: 그 경로를 증분 루트로 씁니다.
+- `tdd-interview login`: 브라우저에서 Cursor 계정으로 로그인합니다. 공식 SDK가 사용자 API 키를 발급해 `~/.cursor/sdk/auth.json`에 저장합니다. 이후 `CURSOR_API_KEY` 없이 실행됩니다.
+- 키가 없고 TTY이면 첫 실행 때 로그인을 엽니다.
+- CI나 자동화는 `CURSOR_API_KEY`를 쓰면 됩니다 (Cursor Dashboard → API Keys).
+- `agent login` / `cursor-agent login`은 Cursor CLI 세션용입니다. Python SDK 키를 만들지 않습니다.
+
+- 인자 없음: 현재 디렉터리를 세션 식별 경로로 인터뷰를 시작합니다.
+- `--cwd PATH`: 그 경로를 세션 식별에 씁니다.
 - 인터뷰에서 `/`를 치면 Codex처럼 명령 목록이 뜨고 화살표로 고릅니다 (`/resume`, `/quit`, `/help`).
 - `/resume`: Codex/Claude와 같이 **현재 디렉터리** 세션만 보여 줍니다. 검색·Cwd/All·Active/Archived·Updated/Created를 바꿀 수 있습니다.
 - `/resume --all`: 모든 디렉터리 세션을 보여 줍니다.
@@ -55,4 +64,6 @@ tdd-interview /resume <id>
 - 세션은 `~/.tdd-interview/sessions/`에 남습니다.
 - 끝내려면 `종료` 또는 `/quit`를 입력합니다.
 
-로컬 Cursor 에이전트를 띄웁니다. 프로젝트/유저 `.cursor/agents` 룰은 읽지 않습니다.
+이 호스트는 중계기입니다. 쓰기/컴파일/테스트/실행은 세션마다 Cursor 클라우드 VM에서 이루어집니다. 동시 세션은 서로 다른 VM입니다. git `origin` URL이 있으면 그 저장소를 클론하고, 없으면 빈 VM입니다. 커밋되지 않은 로컬 파일은 올라가지 않습니다(API 한계). 프로젝트/유저 `.cursor/agents` 룰은 읽지 않습니다.
+
+원격으로 붙는 방법: [docs/remote-access.md](docs/remote-access.md)
