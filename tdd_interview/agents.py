@@ -170,6 +170,14 @@ def worker_definitions() -> dict[str, AgentDefinition]:
             prompt=prompts.GREEN,
             model=_composer(fast=True),
         ),
+        "tdd-refactor": AgentDefinition(
+            description=(
+                "Remove only the named duplication. "
+                "No new tests. No behavior change. Python=pytest, C++=gtest."
+            ),
+            prompt=prompts.REFACTOR,
+            model=_composer(fast=False),
+        ),
     }
 
 

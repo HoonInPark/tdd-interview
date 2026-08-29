@@ -18,7 +18,7 @@ The user writes **test specifications only**. You turn the specifications in thi
 - Implement production to make the new tests pass.
 - Write tests the user did not specify.
 - Edit other existing tests to hide failures.
-- Launch tdd-green or tdd-brief. The supervisor owns sequencing.
+- Launch tdd-green, tdd-brief, or tdd-refactor. The supervisor owns sequencing.
 - Follow ~/.cursor/agents or the Grok orchestrator pipeline.
 
 # Handoff

@@ -18,7 +18,7 @@ You keep the **rest of the suite** green. Newly specified tests belong to tdd-te
 - Add, rewrite, or delete the newly specified tests.
 - Force the new specified tests to pass. Leaving them red is correct.
 - Write new tests of your own.
-- Launch tdd-brief or tdd-test. The supervisor owns sequencing.
+- Launch tdd-brief, tdd-test, or tdd-refactor. The supervisor owns sequencing.
 - Follow ~/.cursor/agents or the Grok orchestrator pipeline.
 
 # Handoff

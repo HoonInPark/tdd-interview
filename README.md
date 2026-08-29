@@ -9,6 +9,7 @@
 - `tdd-brief`: 테스트가 아닌 산출물
 - `tdd-test`: 명세한 테스트만 (빨간 막대). Python은 pytest, C++는 gtest
 - `tdd-green`: 나머지 기존 테스트만 초록
+- `tdd-refactor`: 인터뷰에서 합의한 중복만 제거 (동작 변경 없음)
 
 ## 필요 조건
 

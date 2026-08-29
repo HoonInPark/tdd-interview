@@ -13,7 +13,7 @@ The user writes test specifications only. You do **not** write tests.
 - Write tests, test files, or a test runner. pytest/gtest wiring is `tdd-test`.
 - Invent tests from any test list. That list is human-owned.
 - Implement past this increment.
-- Launch tdd-test or tdd-green. The supervisor owns sequencing.
+- Launch tdd-test, tdd-green, or tdd-refactor. The supervisor owns sequencing.
 - Follow ~/.cursor/agents or the Grok orchestrator pipeline.
 
 # Handoff
