@@ -7,6 +7,7 @@ from pathlib import Path
 
 from tdd_interview import auth
 from tdd_interview import session
+from tdd_interview import todo
 from tdd_interview import tui
 
 
@@ -26,6 +27,7 @@ HELP = """사용법: tdd-interview [--cwd PATH]
   /resume --all  모든 디렉터리 세션을 보여 줍니다.
   /resume <id>   해당 세션(또는 고유 접두사). 현재 디렉터리를 먼저 보고,
                  없으면 전역에서 하나일 때만 고릅니다.
+  /todo          프로젝트 To-do 대시보드. add/done/undone 으로 고칩니다.
   login          브라우저에서 Cursor 계정으로 로그인합니다.
   logout         저장된 SDK 로그인을 지웁니다.
   status         로그인 상태를 봅니다.
@@ -33,6 +35,8 @@ HELP = """사용법: tdd-interview [--cwd PATH]
   remote         tmux 헬퍼 tdd-remote 를 실행합니다.
   --help         이 도움말을 출력합니다.
 세션은 ~/.tdd-interview/sessions/ 에 저장됩니다.
+To-do 대시보드는 프로젝트(git remote, 없으면 cwd) 단위로
+~/.tdd-interview/todos/ 에 남고, 인터뷰 화면에 항상 고정됩니다.
 인증: tdd-interview login (권장) 또는 CURSOR_API_KEY.
 CLI에 아이디/비밀번호를 넣는 방식은 공식 지원이 아닙니다.
 테스트: Python은 pytest, C++는 gtest.
@@ -123,23 +127,24 @@ def parse_args(argv: list[str]) -> Parsed:
     return parsed
 
 
-def _print_assistant(message: object) -> None:
+def extract_assistant_text(message: object) -> str:
     kind = getattr(message, "type", None)
     if kind != "assistant":
-        return
+        return ""
     inner = getattr(message, "message", None)
     content = getattr(inner, "content", None) if inner is not None else None
     if not content:
-        return
+        return ""
+    chunks: list[str] = []
     for block in content:
         if getattr(block, "type", None) == "text":
             text = getattr(block, "text", "")
             if text:
-                sys.stdout.write(text)
-    sys.stdout.flush()
+                chunks.append(text)
+    return "".join(chunks)
 
 
-def run_turn(agent: object, prompt: str) -> int:
+def run_turn(agent: object, prompt: str, on_text=None) -> int:
     from cursor_sdk import CursorAgentError
 
     try:
@@ -148,7 +153,14 @@ def run_turn(agent: object, prompt: str) -> int:
         run_id = getattr(run, "id", "")
         print(f"[tdd-interview] agent={agent_id} run={run_id}", file=sys.stderr)
         for message in run.messages():
-            _print_assistant(message)
+            text = extract_assistant_text(message)
+            if not text:
+                continue
+            if on_text is not None:
+                on_text(text)
+            else:
+                sys.stdout.write(text)
+                sys.stdout.flush()
         result = run.wait()
     except CursorAgentError as err:
         retryable = getattr(err, "is_retryable", False)
@@ -161,12 +173,18 @@ def run_turn(agent: object, prompt: str) -> int:
     if status == "error":
         print(f"실행 실패: {getattr(result, 'id', '')}", file=sys.stderr)
         return 2
-    sys.stdout.write("\n")
-    sys.stdout.flush()
+    if on_text is None:
+        sys.stdout.write("\n")
+        sys.stdout.flush()
     return 0
 
 
-def start_prompt(cwd: str, repo_url: str = "", starting_ref: str = "") -> str:
+def start_prompt(
+    cwd: str,
+    repo_url: str = "",
+    starting_ref: str = "",
+    board: todo.TodoBoard | None = None,
+) -> str:
     from tdd_interview.prompts import SUPERVISOR
 
     if repo_url:
@@ -176,6 +194,13 @@ def start_prompt(cwd: str, repo_url: str = "", starting_ref: str = "") -> str:
         workspace += ")"
     else:
         workspace = "Cursor cloud VM (empty workspace; no git remote)"
+    extra = (
+        " A Kent Beck to-do dashboard stays on screen for this project "
+        "(open items and completed items). When the list changes, emit a "
+        "full ```todo fenced block. Do not narrate the raw fence."
+    )
+    if board is not None and board.items:
+        extra += " Current list:\n" + todo.as_fence(board)
     return (
         SUPERVISOR
         + "\n\n---\n"
@@ -188,6 +213,7 @@ def start_prompt(cwd: str, repo_url: str = "", starting_ref: str = "") -> str:
         + "run only on the VM. Python=pytest, C++=gtest. Ask the first "
         + "question in Korean. Do not launch a worker until the user has "
         + "given enough specification. Do not edit files."
+        + extra
     )
 
 
@@ -376,47 +402,93 @@ def persist_agent(state: session.Session, agent: object, summary: str = "") -> N
 def interview_loop(
     agent: object, state: session.Session, first_prompt: str | None
 ) -> tuple[int, session.Session | None]:
-    if first_prompt is not None:
-        code = run_turn(agent, first_prompt)
+    board = todo.load_board(state.cwd, state.repo_url)
+    label = todo.project_label(state.cwd, state.repo_url)
+    dirty = False
+
+    def persist() -> None:
         persist_agent(state, agent)
-        if code != 0:
-            return code, None
-    while True:
-        try:
-            line = tui.read_line()
-        except EOFError:
-            print("입력이 끝났습니다.")
-            print("세션: " + state.id)
-            print("이어하려면: tdd-interview /resume " + state.id)
-            persist_agent(state, agent)
-            return 1, None
-        stripped = line.strip()
-        if stripped == "/help":
-            for command, description in tui.SLASH_COMMANDS:
-                print(f"{command}  {description}")
-            continue
-        if stripped == "/resume" or stripped.startswith("/resume "):
-            parts = stripped.split()
-            all_sessions = "--all" in parts
-            items = session.list_sessions()
-            picked = pick_session(
-                items,
-                show_cwd=all_sessions,
-                cwd=None if all_sessions else state.cwd,
-            )
-            if picked is None or picked.id == state.id:
+        todo.save_board(board)
+
+    with tui.InterviewUI(board, label) as ui:
+        def on_text(text: str) -> None:
+            visible, changed = todo.apply_protocol(board, text)
+            if changed:
+                todo.save_board(board)
+                ui.refresh()
+            if visible.strip():
+                ui.print_assistant(visible)
+
+        if first_prompt is not None:
+            ui.set_busy(True)
+            code = run_turn(agent, first_prompt, on_text=on_text)
+            ui.set_busy(False)
+            persist()
+            if code != 0:
+                return code, None
+        while True:
+            try:
+                line = ui.read_line()
+            except EOFError:
+                print("입력이 끝났습니다.")
+                print("세션: " + state.id)
+                print("이어하려면: tdd-interview /resume " + state.id)
+                persist()
+                return 1, None
+            stripped = line.strip()
+            if stripped == "/help":
+                for command, description in tui.SLASH_COMMANDS:
+                    ui.print_system(f"{command}  {description}")
                 continue
-            persist_agent(state, agent)
-            return 0, picked
-        if stripped in ("/quit", "종료"):
-            code = run_turn(agent, "The user ended the session. Summarize and stop.")
-            state.completed = True
-            persist_agent(state, agent, summary="종료")
-            return (0 if code == 0 else code), None
-        code = run_turn(agent, line)
-        persist_agent(state, agent)
-        if code != 0:
-            return code, None
+            notice = todo.handle_todo_command(board, stripped)
+            if notice is not None:
+                todo.save_board(board)
+                ui.refresh()
+                ui.print_system(notice)
+                if stripped not in ("/todo", "/todo help"):
+                    dirty = True
+                continue
+            if stripped == "/resume" or stripped.startswith("/resume "):
+                persist()
+                ui.close()
+                parts = stripped.split()
+                all_sessions = "--all" in parts
+                items = session.list_sessions()
+                picked = pick_session(
+                    items,
+                    show_cwd=all_sessions,
+                    cwd=None if all_sessions else state.cwd,
+                )
+                if picked is None or picked.id == state.id:
+                    ui.reopen()
+                    continue
+                return 0, picked
+            if stripped in ("/quit", "종료"):
+                ui.set_busy(True)
+                code = run_turn(
+                    agent,
+                    "The user ended the session. Summarize and stop.",
+                    on_text=on_text,
+                )
+                ui.set_busy(False)
+                state.completed = True
+                persist_agent(state, agent, summary="종료")
+                todo.save_board(board)
+                return (0 if code == 0 else code), None
+            prompt = line
+            if dirty:
+                prompt = (
+                    line
+                    + "\n\nThe user updated the project to-do dashboard:\n"
+                    + todo.as_fence(board)
+                )
+                dirty = False
+            ui.set_busy(True)
+            code = run_turn(agent, prompt, on_text=on_text)
+            ui.set_busy(False)
+            persist()
+            if code != 0:
+                return code, None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -473,10 +545,16 @@ def main(argv: list[str] | None = None) -> int:
         try:
             with Agent.create(options) as agent:
                 persist_agent(state, agent)
+                board = todo.load_board(cwd, repo_url)
                 code, nxt = interview_loop(
                     agent,
                     state,
-                    start_prompt(cwd, repo_url=repo_url, starting_ref=starting_ref),
+                    start_prompt(
+                        cwd,
+                        repo_url=repo_url,
+                        starting_ref=starting_ref,
+                        board=board,
+                    ),
                 )
             if nxt is None:
                 return code

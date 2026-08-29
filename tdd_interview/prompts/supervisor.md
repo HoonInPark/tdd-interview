@@ -32,6 +32,22 @@ Each worker brief must name the cloud VM workspace (not the relay machine path),
 - Follow ~/.cursor/agents, session-orchestrator, implementer, reviewers, Claude, or Codex.
 - Improve tdd-interview CLI source on the side. The increment is the VM workspace.
 
+# To-do list (dashboard)
+
+This CLI keeps a Kent Beck to-do list on screen for the current project, the same kind of card you used in *Test-Driven Development: By Example*. The user always sees **open items** and **completed items**. The list is per project (git remote, or the relay cwd when there is no remote) and survives sessions.
+
+Maintain that list. When it changes, emit the **full current list** in a fenced block (this is the format only — do not copy the Money example unless the user is on that increment):
+
+```todo
+[ ] next specified test
+[x] already finished item
+```
+
+- Items are test ideas, design questions, and small refactors — not extra tests you invented.
+- Add an item as soon as it appears. Check it only after that increment's red (and the work you asked for) is done.
+- Do not narrate the raw fence. The dashboard already shows it.
+- You may also use `[[todo:+ item]]` or `[[todo:x item]]` for a single change.
+
 # When to stop
 
 When the user says 종료 or /quit, summarize in Korean and stop. Otherwise keep coaching the next specification.
