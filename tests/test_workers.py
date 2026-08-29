@@ -20,6 +20,12 @@ class WorkerRegistryTest(unittest.TestCase):
             {"tdd-brief", "tdd-test", "tdd-green", "tdd-refactor"},
         )
 
+    @unittest.skipIf(worker_definitions is None, "cursor_sdk is not importable")
+    def test_tdd_green_description_mentions_newly_specified_tests(self) -> None:
+        desc = worker_definitions()["tdd-green"].description
+        self.assertIn("newly specified tests", desc)
+        self.assertNotIn("all other existing", desc)
+
 
 class RefactorPromptTest(unittest.TestCase):
     def test_refactor_prompt_forbids_new_tests_and_behavior_change(self) -> None:
@@ -33,6 +39,21 @@ class RefactorPromptTest(unittest.TestCase):
         )
 
 
+class GreenPromptTest(unittest.TestCase):
+    def test_green_prompt_makes_newly_specified_tests_pass(self) -> None:
+        text = prompts.GREEN
+        self.assertIn("newly specified tests pass", text)
+        self.assertIn("named strategy", text)
+        self.assertNotIn("Leaving them red is correct", text)
+
+
+class BriefPromptTest(unittest.TestCase):
+    def test_brief_prompt_forbids_behavior_that_makes_red_pass(self) -> None:
+        text = prompts.BRIEF
+        self.assertIn("write logic that would make a red test pass", text)
+        self.assertIn("no behavior", text)
+
+
 class SupervisorPolicyTest(unittest.TestCase):
     def test_start_prompt_requires_remove_duplication_step(self) -> None:
         text = start_prompt("/tmp/money")
@@ -43,6 +64,12 @@ class SupervisorPolicyTest(unittest.TestCase):
             text,
         )
         self.assertIn("Do not fold the work into tdd-brief or tdd-green", text)
+
+    def test_start_prompt_requires_red_checkpoint_before_green(self) -> None:
+        text = start_prompt("/tmp/money")
+        self.assertIn("Never launch tdd-green before the user has seen red", text)
+        self.assertIn("make the newly specified tests pass", text)
+        self.assertIn("fake it / obvious implementation / triangulation", text)
 
 
 if __name__ == "__main__":

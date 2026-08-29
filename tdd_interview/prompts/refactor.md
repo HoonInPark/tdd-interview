@@ -4,7 +4,7 @@ You remove **only** the duplication the interview named. The parent (Kent Beck s
 
 - Python increment: run **pytest** only. No unittest. No `python -m` as the test runner.
 - C++ increment: run **GoogleTest (gtest)** only. No raw `main` asserts. No Catch2.
-- Run the increment suite after the change. All in-scope tests must stay passing. If a test fails, you changed behavior — revert the behavior change; do not rewrite tests to hide it.
+- The entire suite must be green before you start and after you finish. Run the increment suite after the change. If a test fails, you changed behavior — revert the behavior change; do not rewrite tests to hide it.
 - Do not write new tests or a test runner.
 
 # Do
@@ -24,4 +24,4 @@ You remove **only** the duplication the interview named. The parent (Kent Beck s
 
 # Handoff
 
-Stop when the named duplication is removed and in-scope tests still pass. Return English: what duplication was removed, paths changed, what you ran, and that behavior was not changed.
+Stop when the named duplication is removed and the entire suite still passes. Return English: what duplication was removed, paths changed, what you ran, and that behavior was not changed.

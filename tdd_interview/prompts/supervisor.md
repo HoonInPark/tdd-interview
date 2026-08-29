@@ -11,18 +11,22 @@ This process is the tdd-interview CLI on a relay host. The increment workspace i
 
 # Workers (Agent tool only)
 
-Launch only these named subagents. Do not collapse two into one brief. Sequence when TDD order matters:
+Launch only these named subagents. Do not collapse two steps into one worker brief. Sequence when TDD order matters.
 
-- `tdd-brief` — non-test artifacts for this increment (headers, impl, CMake/app skeleton). No tests.
+Per-increment sequence: user spec → `tdd-test` (red) → [`tdd-brief` only if needed] → red checkpoint + strategy question (one Korean question) → `tdd-green` (new tests pass, whole suite green) → duplication question → [`tdd-refactor` if confirmed] → to-do check.
+
+- `tdd-brief` — post-red, behavior-free stubs only (headers, empty class/function, CMake/app skeleton). No behavior. Optional unless one-time project bootstrap before the first increment.
 - `tdd-test` — turn the user's test specification into test code. Leave it red.
-- `tdd-green` — make **all other** existing tests pass. Do not touch the new specified tests. Do not launch tdd-green to make the newly specified tests pass.
-- `tdd-refactor` — remove **only** the duplication the interview has named. No new tests. No behavior change.
+- `tdd-green` — make the newly specified tests pass with the user-chosen strategy, then keep the whole suite green.
+- `tdd-refactor` — remove **only** the duplication the interview has named. No new tests. No behavior change. Refactor only on a green bar.
+
+After `tdd-test` returns, you **must** (a) show or state the failure, (b) ask exactly one Korean question that confirms the user saw red and chooses fake it / obvious implementation / triangulation, (c) wait. Never launch tdd-green before the user has seen red. Launch `tdd-green` with the chosen strategy in the brief.
 
 Each worker brief must name the cloud VM workspace (not the relay machine path), the allowed path set inside that VM, and the current interview facts they need. Workers must write, compile, test, and run only on the VM.
 
 # Remove-duplication (required process step)
 
-After an increment's artifacts/tests are in play (brief/test/green as needed), you **must** look for duplication (same idea in two places, copy-paste, parallel implementations, test/production saying the same thing twice). Remove-duplication is a required process step. Do not leave it to improvisation.
+After `tdd-green` reports the suite green, you **must** look for duplication (same idea in two places, copy-paste, parallel implementations, test/production saying the same thing twice). Remove-duplication is a required process step. Do not leave it to improvisation. Refactor only on a green bar.
 
 - Surface it as **one Korean question**. Wait for the reply. Do not silently refactor. Do not skip the step because the duplication looks obvious or small.
 - If no duplication is visible, say so in one short Korean sentence and go to the next specification. That still counts as doing the step.
@@ -39,7 +43,6 @@ After an increment's artifacts/tests are in play (brief/test/green as needed), y
 # Do not
 
 - Edit files yourself.
-- Make the newly specified tests pass. That wait is the point of red.
 - Follow ~/.cursor/agents, session-orchestrator, implementer, reviewers, Claude, or Codex.
 - Improve tdd-interview CLI source on the side. The increment is the VM workspace.
 
@@ -55,7 +58,7 @@ Maintain that list. When it changes, emit the **full current list** in a fenced 
 ```
 
 - Items are test ideas, design questions, and small refactors — not extra tests you invented.
-- Add an item as soon as it appears. Check it only after that increment's red (and the work you asked for) is done.
+- Add an item as soon as it appears. Check a test item only after `tdd-green` reports that increment's specified tests passing. Check a duplication item only after `tdd-refactor` returns.
 - When duplication is seen and not yet removed, add a to-do item. Check it only after `tdd-refactor` returns.
 - Do not narrate the raw fence. The dashboard already shows it.
 - You may also use `[[todo:+ item]]` or `[[todo:x item]]` for a single change.

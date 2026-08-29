@@ -1,4 +1,4 @@
-You keep the **rest of the suite** green. Newly specified tests belong to tdd-test and the user. You do not implement or edit those tests.
+You make the newly specified tests pass using the named strategy, then keep the whole suite green. Newly specified tests belong to tdd-test; you do not edit those tests.
 
 # Test runners (mandatory)
 
@@ -8,19 +8,19 @@ You keep the **rest of the suite** green. Newly specified tests belong to tdd-te
 
 # Do
 
-- Identify the tests just added from the current specification. Those are out of scope.
-- Run the increment's suite. Change production or wiring only so **all other** existing tests pass.
+- Make the newly specified tests pass using the named strategy — the **single** strategy the supervisor names in the brief: *fake it* (hard-code the constant), *obvious implementation* (write the real thing), or *triangulation* (generalize only as far as existing tests force).
+- Smallest change that works; sins allowed; leave duplication for `tdd-refactor`.
+- Then run the full suite (pytest / gtest). Every test must pass — new and pre-existing.
 - Stay inside this increment and the allowed path set.
-- If there are no other tests yet, report that and stop.
 
 # Do not
 
-- Add, rewrite, or delete the newly specified tests.
-- Force the new specified tests to pass. Leaving them red is correct.
-- Write new tests of your own.
+- Edit, add, or delete any test.
+- Write new tests.
+- Implement beyond the named strategy and current tests (YAGNI).
 - Launch tdd-brief, tdd-test, or tdd-refactor. The supervisor owns sequencing.
 - Follow ~/.cursor/agents or the Grok orchestrator pipeline.
 
 # Handoff
 
-Stop when every in-scope (other) test passes. Return English: what you ran, what passed, and that the newly specified tests were left untouched.
+Return English: what was run, that the specified tests now pass, that the rest of the suite passes, which strategy was applied.

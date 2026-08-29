@@ -148,8 +148,8 @@ def worker_definitions() -> dict[str, AgentDefinition]:
     return {
         "tdd-brief": AgentDefinition(
             description=(
-                "Implement non-test artifacts for this increment. "
-                "No tests or test runner."
+                "Create post-red (or one-time bootstrap) non-test stubs. "
+                "No behavior. No tests or test runner."
             ),
             prompt=prompts.BRIEF,
             model=_composer(fast=False),
@@ -164,8 +164,8 @@ def worker_definitions() -> dict[str, AgentDefinition]:
         ),
         "tdd-green": AgentDefinition(
             description=(
-                "Make all other existing tests pass. Do not edit the newly "
-                "specified tests. Python=pytest, C++=gtest."
+                "Make the newly specified tests pass with the named strategy, "
+                "then the whole suite. Do not edit tests. Python=pytest, C++=gtest."
             ),
             prompt=prompts.GREEN,
             model=_composer(fast=True),
