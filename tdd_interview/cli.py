@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import sys
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,6 +10,22 @@ from tdd_interview import session
 from tdd_interview import todo
 from tdd_interview import tutorial
 from tdd_interview import tui
+from tdd_interview.engine import (
+    SEND_RETRY_ATTEMPTS,
+    SEND_RETRY_BACKOFF_SEC,
+    cloud_options,
+    extract_assistant_text,
+    launch_pending_gates,
+    normalize_record,
+    persist_agent,
+    persist_state,
+    run_turn,
+    start_prompt,
+    submit_and_advance,
+    uses_cloud_runtime,
+)
+from tdd_interview.engine import load_record as _load_record
+from tdd_interview.engine import store_record as _store_record
 
 
 HELP = """사용법: tdd-interview [--cwd PATH]
@@ -22,6 +37,7 @@ HELP = """사용법: tdd-interview [--cwd PATH]
        tdd-interview logout
        tdd-interview status
        tdd-interview install
+       tdd-interview serve [--host HOST] [--port PORT]
        tdd-interview remote [args]
   --cwd PATH     중계기에서 세션을 구분하는 경로. 실행은 클라우드 VM. 기본은 현재 디렉터리.
   /resume        현재 디렉터리 세션 목록에서 이어갑니다 (Codex/Claude와 동일).
@@ -35,6 +51,9 @@ HELP = """사용법: tdd-interview [--cwd PATH]
   logout         저장된 SDK 로그인을 지웁니다.
   status         로그인 상태를 봅니다.
   install        PATH에 tdd-interview를 넣습니다 (어디서든 실행).
+  serve          중계 HTTP API를 켭니다. 기본은 127.0.0.1:8765.
+  --host HOST    serve 바인드 주소. 기본 127.0.0.1. 0.0.0.0 이 기본이 아닙니다.
+  --port PORT    serve 포트. 기본 8765.
   remote         tmux 헬퍼 tdd-remote 를 실행합니다.
   --help         이 도움말을 출력합니다.
 세션은 ~/.tdd-interview/sessions/ 에 저장됩니다.
@@ -55,6 +74,8 @@ class Parsed:
     cwd: str = ""
     resume_id: str = ""
     resume_all: bool = False
+    host: str = "127.0.0.1"
+    port: int = 8765
 
 
 def parse_args(argv: list[str]) -> Parsed:
@@ -78,6 +99,42 @@ def parse_args(argv: list[str]) -> Parsed:
                 parsed.parse_err = True
                 parsed.err_msg = "--cwd 경로가 비어 있습니다."
                 return parsed
+            i += 1
+            continue
+        if arg == "--host":
+            if i + 1 >= len(argv):
+                parsed.parse_err = True
+                parsed.err_msg = "--host 주소가 없습니다."
+                return parsed
+            i += 1
+            parsed.host = argv[i]
+            if not parsed.host:
+                parsed.parse_err = True
+                parsed.err_msg = "--host 주소가 비어 있습니다."
+                return parsed
+            i += 1
+            continue
+        if arg == "--port":
+            if i + 1 >= len(argv):
+                parsed.parse_err = True
+                parsed.err_msg = "--port 값이 없습니다."
+                return parsed
+            i += 1
+            raw_port = argv[i]
+            try:
+                parsed.port = int(raw_port)
+            except ValueError:
+                parsed.parse_err = True
+                parsed.err_msg = "--port 가 올바르지 않습니다."
+                return parsed
+            if parsed.port < 1 or parsed.port > 65535:
+                parsed.parse_err = True
+                parsed.err_msg = "--port 범위는 1-65535 입니다."
+                return parsed
+            i += 1
+            continue
+        if not saw_resume and arg == "serve":
+            parsed.mode = "serve"
             i += 1
             continue
         if not saw_resume and arg == "install":
@@ -128,186 +185,6 @@ def parse_args(argv: list[str]) -> Parsed:
         parsed.err_msg = "알 수 없는 인자: " + arg
         return parsed
     return parsed
-
-
-def extract_assistant_text(message: object) -> str:
-    kind = getattr(message, "type", None)
-    if kind != "assistant":
-        return ""
-    inner = getattr(message, "message", None)
-    content = getattr(inner, "content", None) if inner is not None else None
-    if not content:
-        return ""
-    chunks: list[str] = []
-    for block in content:
-        if getattr(block, "type", None) == "text":
-            text = getattr(block, "text", "")
-            if text:
-                chunks.append(text)
-    return "".join(chunks)
-
-
-SEND_RETRY_ATTEMPTS = 4
-SEND_RETRY_BACKOFF_SEC = 8
-
-
-def run_turn(agent: object, prompt: str, on_text=None, sleeper=None) -> int:
-    from cursor_sdk import AgentBusyError, CursorAgentError
-
-    if sleeper is None:
-        sleeper = time.sleep
-
-    last_run_id = ""
-    for attempt in range(SEND_RETRY_ATTEMPTS):
-        streamed = False
-        run_id = ""
-        try:
-            run = agent.send(prompt)
-            agent_id = getattr(agent, "agent_id", "")
-            run_id = str(getattr(run, "id", "") or "")
-            last_run_id = run_id
-            print(f"[tdd-interview] agent={agent_id} run={run_id}", file=sys.stderr)
-            for message in run.messages():
-                text = extract_assistant_text(message)
-                if not text:
-                    continue
-                streamed = True
-                if on_text is not None:
-                    on_text(text)
-                else:
-                    sys.stdout.write(text)
-                    sys.stdout.flush()
-            result = run.wait()
-        except AgentBusyError as err:
-            if attempt + 1 >= SEND_RETRY_ATTEMPTS:
-                retryable = getattr(err, "is_retryable", False)
-                print(
-                    f"기동 실패: {err} retryable={retryable}",
-                    file=sys.stderr,
-                )
-                return 1
-            delay = SEND_RETRY_BACKOFF_SEC * (2**attempt)
-            print(
-                f"[tdd-interview] retry AgentBusyError "
-                f"agent={getattr(agent, 'agent_id', '')} "
-                f"run={last_run_id} attempt={attempt + 1} sleep={delay}s",
-                file=sys.stderr,
-            )
-            sleeper(delay)
-            continue
-        except CursorAgentError as err:
-            retryable = getattr(err, "is_retryable", False)
-            print(
-                f"기동 실패: {err} retryable={retryable}",
-                file=sys.stderr,
-            )
-            return 1
-        status = str(getattr(result, "status", "") or "")
-        if status.startswith("RUN_LIFECYCLE_STATUS_"):
-            status = status[len("RUN_LIFECYCLE_STATUS_") :].lower()
-        else:
-            status = status.lower()
-        if status == "error":
-            fail_id = str(getattr(result, "id", "") or run_id)
-            if streamed or attempt + 1 >= SEND_RETRY_ATTEMPTS:
-                print(f"실행 실패: {fail_id}", file=sys.stderr)
-                return 2
-            delay = SEND_RETRY_BACKOFF_SEC * (2**attempt)
-            print(
-                f"[tdd-interview] retry empty-error "
-                f"agent={getattr(agent, 'agent_id', '')} "
-                f"run={fail_id} attempt={attempt + 1} sleep={delay}s",
-                file=sys.stderr,
-            )
-            sleeper(delay)
-            continue
-        if on_text is None:
-            sys.stdout.write("\n")
-            sys.stdout.flush()
-        return 0
-    return 1
-
-
-def start_prompt(
-    cwd: str,
-    repo_url: str = "",
-    starting_ref: str = "",
-    board: todo.TodoBoard | None = None,
-) -> str:
-    from tdd_interview.prompts import SUPERVISOR
-
-    if repo_url:
-        workspace = "Cursor cloud VM (clone of " + repo_url
-        if starting_ref:
-            workspace += " at " + starting_ref
-        workspace += "; write only in the clone root)"
-    else:
-        workspace = "Cursor cloud VM (empty workspace; no git remote; root /agent)"
-    extra = (
-        " Launch workers with the Task tool using subagent_type exactly "
-        "tdd-brief, tdd-test, tdd-green, tdd-refactor. Cloud typically has "
-        "no Agent tool. Do not inspect a Task enum and conclude those names "
-        "are missing. Always invoke Task with that exact subagent_type. If "
-        "Task rejects the type, retry once with the same exact type. If a "
-        "prior worker of that name already returned an agent id, resume "
-        "that id with Task resume instead of creating a new one. Never "
-        "launch explore, implementer, file-investigator, shell, or "
-        "computerUse as a substitute. Do not say the names are missing "
-        "and stop before a Task invocation. Only after the exact named "
-        "type plus one retry / resume have failed, launch Task with "
-        "subagent_type generalPurpose as last-resort fallback. The Task "
-        "prompt MUST start with that worker's constraints so behavior "
-        "matches the named worker. Then say one Korean sentence that the "
-        "named type was rejected, so the worker brief was applied via "
-        "generalPurpose fallback, and continue the interview. Do not stop "
-        "the interview solely because the named type was rejected. If an "
-        "Agent tool is actually offered, those same four names may also "
-        "be used."
-        " A Kent Beck to-do dashboard stays on screen for this project "
-        "(open items and completed items). When the list changes, emit a "
-        "full ```todo fenced block. Do not narrate the raw fence."
-    )
-    if board is not None and board.items:
-        extra += " Current list:\n" + todo.as_fence(board)
-    return (
-        SUPERVISOR
-        + "\n\n---\n"
-        + "You are the worker launcher only, not the interviewer. "
-        + "Questions come from the CLI script. Do not invent or ask "
-        + "interview questions. Execution workspace is the "
-        + workspace
-        + ". Relay --cwd "
-        + cwd
-        + " is identity only (session filter/resume on this host), not a "
-        + "writable increment root. Workers must write, compile, test, and "
-        + "run only on the VM. Python=pytest, C++=gtest. Launch a worker "
-        + "only when this turn names a gate. Do not launch a worker until "
-        + "the user has given enough specification. Do not edit files."
-        + extra
-    )
-
-
-def uses_cloud_runtime(state: session.Session) -> bool:
-    if state.agent_id.startswith("bc-"):
-        return True
-    return state.runtime == "cloud"
-
-
-def cloud_options(
-    api_key: str,
-    state: session.Session,
-    repo_url: str = "",
-    starting_ref: str = "",
-):
-    from tdd_interview.agents import agent_options
-
-    return agent_options(
-        api_key,
-        repo_url=repo_url or state.repo_url,
-        starting_ref=starting_ref or state.starting_ref,
-        session_id=state.id,
-        cwd=state.cwd,
-    )
 
 
 def _scope_cwd(parsed: Parsed) -> str | None:
@@ -462,48 +339,6 @@ def require_api_key() -> str | None:
     return None
 
 
-def persist_agent(state: session.Session, agent: object, summary: str = "") -> None:
-    state.agent_id = str(getattr(agent, "agent_id", "") or state.agent_id)
-    if summary:
-        state.summary = summary.splitlines()[0][:200]
-    session.save(state)
-
-
-def _load_record(state: session.Session):
-    from tdd_interview.script import InterviewRecord
-
-    return InterviewRecord.from_json(state.interview)
-
-
-def _store_record(state: session.Session, record) -> None:
-    state.interview = record.to_json()
-    if record.increment_goal.strip():
-        state.summary = record.increment_goal.splitlines()[0][:200]
-
-
-def gate_launch_prompt(
-    gate: str,
-    record,
-    cwd: str,
-    repo_url: str = "",
-    starting_ref: str = "",
-    board: todo.TodoBoard | None = None,
-) -> str:
-    from tdd_interview.script import spec_for_gate
-
-    return (
-        start_prompt(cwd, repo_url=repo_url, starting_ref=starting_ref, board=board)
-        + "\n\n---\n"
-        + "GATE: Launch "
-        + gate
-        + " now via Task with subagent_type exactly "
-        + gate
-        + ". Do not ask the user a question. Do not invent tests.\n"
-        + "Interview facts:\n"
-        + spec_for_gate(record, gate)
-    )
-
-
 def interview_loop(
     agent: object,
     state: session.Session,
@@ -512,100 +347,18 @@ def interview_loop(
     api_key: str = "",
     picker_fn=None,
 ) -> tuple[int, session.Session | None]:
-    from tdd_interview.picker import pick_next_question
-    from tdd_interview.script import (
-        GATE_TEST,
-        answerable_remaining_ids,
-        format_question,
-        format_summary,
-        mark_gate_fired,
-        pending_gates,
-        submit,
-    )
+    from tdd_interview.script import format_question, format_summary
 
     del first_prompt
     board = todo.load_board(state.cwd, state.repo_url)
     label = todo.project_label(state.cwd, state.repo_url)
     record = _load_record(state)
-    if record.current_id == "first_test" and not (
-        record.test_list_done and record.test_list
-    ):
-        answerable = answerable_remaining_ids(record)
-        if "test_list" in record.remaining_ids():
-            record.current_id = "test_list"
-        elif answerable:
-            record.current_id = answerable[0]
-        else:
-            record.current_id = ""
-    elif not record.current_id:
-        answerable = answerable_remaining_ids(record)
-        if answerable:
-            record.current_id = answerable[0]
-
-    def persist() -> None:
-        _store_record(state, record)
-        persist_agent(state, agent)
-        todo.save_board(board)
-
-    def show_question(ui) -> None:
-        if not record.current_id:
-            return
-        record.mark_asked(record.current_id)
-        ui.print_assistant(format_question(record.current_id, extra=record.extra))
-
-    def launch_pending(ui, on_text) -> int:
-        for gate in pending_gates(record):
-            prompt = gate_launch_prompt(
-                gate,
-                record,
-                state.cwd,
-                repo_url=state.repo_url,
-                starting_ref=state.starting_ref,
-                board=board,
-            )
-            ui.set_busy(True)
-            code = run_turn(agent, prompt, on_text=on_text)
-            ui.set_busy(False)
-            if code != 0:
-                persist()
-                return code
-            mark_gate_fired(record, gate)
-            persist()
-            if gate == GATE_TEST:
-                return 0
-        return 0
-
-    def advance_question(ui) -> None:
-        remaining = record.remaining_ids()
-        if not remaining:
-            record.current_id = ""
-            persist()
-            ui.print_system(
-                "질문 은행의 모든 항목을 받았습니다. /quit 으로 끝낼 수 있습니다."
-            )
-            return
-        answerable = answerable_remaining_ids(record)
-        if picker_fn is not None:
-            picked = picker_fn(record, answerable)
-        else:
-            picked = pick_next_question(record, answerable, api_key)
-        next_id = picked.next_id
-        if next_id == "first_test" and not (
-            record.test_list_done and record.test_list
-        ):
-            from tdd_interview.picker import sequential_pick
-
-            if "test_list" in remaining:
-                next_id = "test_list"
-            else:
-                next_id = sequential_pick(answerable).next_id
-        record.last_pace = picked.pace
-        record.current_id = next_id
-        persist()
-        show_question(ui)
-        persist()
+    normalize_record(record)
 
     with tui.InterviewUI(board, label) as ui:
+        def persist() -> None:
+            persist_state(state, record, agent, board)
+
         def on_text(text: str) -> None:
             visible, changed = todo.apply_protocol(board, text)
             if changed:
@@ -614,9 +367,26 @@ def interview_loop(
             if visible.strip():
                 ui.print_assistant(visible)
 
-        show_question(ui)
+        def emit(role: str, text: str) -> None:
+            if not text:
+                return
+            if role == "assistant":
+                ui.print_assistant(text)
+            elif role == "system":
+                ui.print_system(text)
+
+        if record.current_id:
+            record.mark_asked(record.current_id)
+            ui.print_assistant(format_question(record.current_id, extra=record.extra))
         persist()
-        code = launch_pending(ui, on_text)
+        code = launch_pending_gates(
+            agent,
+            state,
+            record,
+            board,
+            on_text,
+            on_busy=ui.set_busy,
+        )
         if code != 0:
             return code, None
         while True:
@@ -668,19 +438,20 @@ def interview_loop(
                 persist_agent(state, agent, summary="종료")
                 todo.save_board(board)
                 return 0, None
-            result = submit(record, line)
-            persist()
-            if not result.accepted:
-                if result.extra:
-                    ui.print_system(result.extra)
-                    ui.print_assistant(
-                        format_question(record.current_id, extra=result.extra)
-                    )
-                continue
-            code = launch_pending(ui, on_text)
-            if code != 0:
-                return code, None
-            advance_question(ui)
+            result = submit_and_advance(
+                state,
+                agent,
+                record,
+                board,
+                line,
+                api_key=api_key,
+                picker_fn=picker_fn,
+                on_text=on_text,
+                on_busy=ui.set_busy,
+                emit=emit,
+            )
+            if result.code != 0:
+                return result.code, None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -703,6 +474,10 @@ def main(argv: list[str] | None = None) -> int:
         return auth.logout()
     if parsed.mode == "status":
         return auth.print_status()
+    if parsed.mode == "serve":
+        from tdd_interview.web.app import run_serve
+
+        return run_serve(host=parsed.host, port=parsed.port)
 
     api_key = require_api_key()
     if api_key is None:
