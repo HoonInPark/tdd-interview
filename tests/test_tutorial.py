@@ -13,6 +13,7 @@ from tdd_interview.tutorial import (
     cumulative_code,
     load_steps,
     next_index,
+    parse_steps,
     prev_index,
     render_plaintext,
     run_tutorial,
@@ -121,6 +122,67 @@ class CumulativeCodeTest(unittest.TestCase):
         self.assertNotIn("'Make amount private'", texts)
         self.assertNotIn('"Make amount private"', texts)
 
+    def test_later_partial_class_is_member_patch(self) -> None:
+        steps = parse_steps(
+            [
+                {
+                    "id": "sum_reduce",
+                    "title": "reduce",
+                    "phase": "green",
+                    "code": [
+                        {
+                            "kind": "IMPL",
+                            "text": (
+                                "class Sum {\n"
+                                "  public Money reduce(Bank bank, String to) {\n"
+                                "    return new Money(augend.amount, to);\n"
+                                "  }\n"
+                                "}"
+                            ),
+                        }
+                    ],
+                },
+                {
+                    "id": "sum_plus",
+                    "title": "plus",
+                    "phase": "green",
+                    "code": [
+                        {
+                            "kind": "IMPL",
+                            "text": (
+                                "class Sum {\n"
+                                "  public Expression plus(Expression addend) {\n"
+                                "    return new Sum(this, addend);\n"
+                                "  }\n"
+                                "}"
+                            ),
+                        }
+                    ],
+                },
+            ]
+        )
+        blob = "\n".join(text for _kind, text, _new in cumulative_code(steps, 1))
+        self.assertIn("reduce", blob)
+        self.assertIn("augend.amount", blob)
+        self.assertIn("plus", blob)
+
+    def test_late_steps_keep_earlier_type_members(self) -> None:
+        for step_id in (
+            "sum_plus_money_green",
+            "sum_times_green",
+            "money_retrospective",
+        ):
+            with self.subTest(step_id=step_id):
+                idx = step_index(self.steps, step_id)
+                parts = cumulative_code(self.steps, idx)
+                blob = "\n".join(text for _kind, text, _new in parts)
+                self.assertIn("augend.reduce", blob)
+                self.assertIn("Expression plus", blob)
+                self.assertIn("reduce(Expression source", blob)
+                self.assertIn("static Money dollar", blob)
+                self.assertIn("times(int multiplier)", blob)
+                self.assertIn("equals(Object", blob)
+
 
 class TutorialViewerTest(unittest.TestCase):
     def test_application_layout_builds(self) -> None:
@@ -196,6 +258,38 @@ class InterviewTutorialHookTest(unittest.TestCase):
         self.assertEqual(fake.reopened, 1)
         self.assertEqual(code, 1)
         self.assertIsNone(nxt)
+
+    def test_tutorial_reopens_ui_when_viewer_raises(self) -> None:
+        state = Session(
+            id="s1",
+            agent_id="a1",
+            cwd="/tmp/x",
+            updated_at="2026-01-01T00:00:00Z",
+            completed=False,
+            summary="t",
+        )
+
+        class Agent:
+            def send(self, prompt: str) -> None:
+                raise AssertionError("agent must not receive /tutorial")
+
+        fake = FakeUI(["/tutorial"])
+        board = TodoBoard(project="cwd:/tmp/x", cwd="/tmp/x")
+        with (
+            patch("tdd_interview.cli.todo.load_board", return_value=board),
+            patch("tdd_interview.cli.todo.project_label", return_value="x"),
+            patch("tdd_interview.cli.todo.save_board"),
+            patch("tdd_interview.cli.session.save"),
+            patch("tdd_interview.cli.tui.InterviewUI", return_value=fake),
+            patch(
+                "tdd_interview.cli.tutorial.run_tutorial",
+                side_effect=RuntimeError("viewer failed"),
+            ),
+        ):
+            with self.assertRaises(RuntimeError):
+                interview_loop(Agent(), state, None)
+        self.assertEqual(fake.closed, 1)
+        self.assertEqual(fake.reopened, 1)
 
     def test_tutorial_with_args_reaches_agent(self) -> None:
         state = Session(

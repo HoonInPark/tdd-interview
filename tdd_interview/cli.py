@@ -444,8 +444,10 @@ def interview_loop(
                 continue
             if stripped == "/tutorial":
                 ui.close()
-                tutorial.run_tutorial()
-                ui.reopen()
+                try:
+                    tutorial.run_tutorial()
+                finally:
+                    ui.reopen()
                 continue
             notice = todo.handle_todo_command(board, stripped)
             if notice is not None:

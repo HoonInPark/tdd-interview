@@ -150,13 +150,194 @@ def _defines_method(text: str, name: str) -> bool:
     return re.search(r"\b" + re.escape(name) + r"\s*\(", text) is not None
 
 
+def _matching_brace(text: str, open_idx: int) -> int:
+    depth = 0
+    i = open_idx
+    in_str = False
+    while i < len(text):
+        ch = text[i]
+        if in_str:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def _split_type_decls(text: str) -> list[tuple[str, str, str]]:
+    decls: list[tuple[str, str, str]] = []
+    i = 0
+    while i < len(text):
+        match = TYPE_RE.search(text, i)
+        if match is None:
+            break
+        brace = text.find("{", match.end())
+        if brace < 0:
+            i = match.end()
+            continue
+        close = _matching_brace(text, brace)
+        if close < 0:
+            break
+        header = text[match.start() : brace].strip()
+        body = text[brace + 1 : close]
+        decls.append((match.group(1), header, body))
+        i = close + 1
+    return decls
+
+
+def _split_members(body: str) -> list[str]:
+    stripped = body.strip()
+    if not stripped or stripped == "...":
+        return []
+    members: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    in_str = False
+    i = 0
+    while i < len(stripped):
+        ch = stripped[i]
+        if in_str:
+            buf.append(ch)
+            if ch == "\\":
+                i += 1
+                if i < len(stripped):
+                    buf.append(stripped[i])
+            elif ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            buf.append(ch)
+        elif ch == "{":
+            depth += 1
+            buf.append(ch)
+        elif ch == "}":
+            depth -= 1
+            buf.append(ch)
+            if depth == 0:
+                text = "".join(buf).strip()
+                if text and text != "...":
+                    members.append(text)
+                buf = []
+        elif ch == ";" and depth == 0:
+            buf.append(ch)
+            text = "".join(buf).strip()
+            if text and text != "...":
+                members.append(text)
+            buf = []
+        else:
+            buf.append(ch)
+        i += 1
+    leftover = "".join(buf).strip()
+    if leftover and leftover != "...":
+        members.append(leftover)
+    return members
+
+
+def _member_name(member: str) -> str:
+    sig = member.split("{", 1)[0]
+    declarator = sig.split("=", 1)[0]
+    if "(" in declarator:
+        match = re.search(r"(\w+)\s*\(", sig)
+        if match is not None:
+            return match.group(1)
+        return member[:32]
+    head = declarator.strip().rstrip(";").strip()
+    match = re.search(r"(\w+)$", head)
+    if match is not None:
+        return match.group(1)
+    return member[:32]
+
+
+def _reindent_member(text: str) -> str:
+    lines = text.strip("\n").split("\n")
+    indents = [len(line) - len(line.lstrip(" ")) for line in lines if line.strip()]
+    base = min(indents) if indents else 0
+    out: list[str] = []
+    for line in lines:
+        if not line.strip():
+            out.append("")
+            continue
+        out.append("  " + line[base:])
+    return "\n".join(out)
+
+
+def _render_type(header: str, members: list[str]) -> str:
+    if not members:
+        return header + " {\n}"
+    inner = "\n".join(_reindent_member(member) for member in members)
+    return header + " {\n" + inner + "\n}"
+
+
+@dataclass
+class _TypeMerge:
+    header: str
+    members: dict[str, tuple[str, int]]
+    order: list[str]
+    written: int
+
+
+def _apply_type_patch(
+    types: dict[str, _TypeMerge],
+    name: str,
+    header: str,
+    members: list[str],
+    step_i: int,
+) -> None:
+    current = types.get(name)
+    if current is None:
+        current = _TypeMerge(header=header, members={}, order=[], written=step_i)
+        types[name] = current
+    current.header = header
+    current.written = step_i
+    for member in members:
+        key = _member_name(member)
+        if key not in current.members:
+            current.order.append(key)
+        current.members[key] = (member, step_i)
+
+
+def _apply_standalone_method(
+    types: dict[str, _TypeMerge],
+    methods: dict[str, tuple[str, int]],
+    text: str,
+    step_i: int,
+) -> None:
+    name = _method_key(text)
+    patched = False
+    for current in types.values():
+        if name not in current.members:
+            continue
+        current.members[name] = (text, step_i)
+        current.written = step_i
+        patched = True
+    if not patched:
+        methods[name] = (text, step_i)
+
+
 def cumulative_code(
     steps: tuple[TutorialStep, ...], index: int
 ) -> list[tuple[str, str, bool]]:
     """TEST + IMPL from step 0 through index.
 
-    Latest version of each test method and type wins. Standalone method
-    snippets stay until a later type block defines the same name.
+    Latest version of each test method wins. A later class/interface with
+    the same type name is a member patch: named fields and methods from
+    the new fragment replace earlier ones, and members the fragment omits
+    stay. Standalone method snippets patch a type that already has that
+    name, otherwise they stay until a type defines them.
     is_new is True for fragments last written on the current step.
     """
     if not steps:
@@ -167,7 +348,7 @@ def cumulative_code(
         index = len(steps) - 1
 
     tests: dict[str, tuple[str, int]] = {}
-    type_blocks: list[tuple[set[str], str, int]] = []
+    types: dict[str, _TypeMerge] = {}
     methods: dict[str, tuple[str, int]] = {}
 
     for i in range(index + 1):
@@ -181,24 +362,22 @@ def cumulative_code(
                 continue
             if block.kind != "IMPL":
                 continue
-            names = _type_names(block.text)
-            if names:
-                name_set = set(names)
-                kept: list[tuple[set[str], str, int]] = []
-                for existing_names, existing_text, existing_i in type_blocks:
-                    if existing_names.isdisjoint(name_set):
-                        kept.append((existing_names, existing_text, existing_i))
-                type_blocks = kept
-                type_blocks.append((name_set, block.text, i))
+            decls = _split_type_decls(block.text)
+            if decls:
+                for name, header, body in decls:
+                    _apply_type_patch(
+                        types, name, header, _split_members(body), i
+                    )
                 continue
-            methods[_method_key(block.text)] = (block.text, i)
+            _apply_standalone_method(types, methods, block.text, i)
 
     kept_methods: dict[str, tuple[str, int]] = {}
     for name, payload in methods.items():
         text, written = payload
         absorbed = False
-        for _names, type_text, type_i in type_blocks:
-            if type_i >= written and _defines_method(type_text, name):
+        for current in types.values():
+            member = current.members.get(name)
+            if member is not None and member[1] >= written:
                 absorbed = True
                 break
         if not absorbed:
@@ -207,8 +386,12 @@ def cumulative_code(
     out: list[tuple[str, str, bool]] = []
     for text, written in tests.values():
         out.append(("TEST", text, written == index))
-    for _names, text, written in type_blocks:
-        out.append(("IMPL", text, written == index))
+    for current in types.values():
+        rendered = _render_type(
+            current.header,
+            [current.members[key][0] for key in current.order],
+        )
+        out.append(("IMPL", rendered, current.written == index))
     for text, written in kept_methods.values():
         out.append(("IMPL", text, written == index))
     return out
