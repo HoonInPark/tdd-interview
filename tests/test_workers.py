@@ -11,6 +11,11 @@ except ImportError:
     worker_definitions = None
 
 
+def _model_params(model: object) -> dict[str, str]:
+    params = getattr(model, "params", None) or ()
+    return {str(getattr(item, "id", "")): str(getattr(item, "value", "")) for item in params}
+
+
 class WorkerRegistryTest(unittest.TestCase):
     @unittest.skipIf(worker_definitions is None, "cursor_sdk is not importable")
     def test_worker_definitions_include_four_named_workers(self) -> None:
@@ -25,6 +30,22 @@ class WorkerRegistryTest(unittest.TestCase):
         desc = worker_definitions()["tdd-green"].description
         self.assertIn("newly specified tests", desc)
         self.assertNotIn("all other existing", desc)
+
+    @unittest.skipIf(worker_definitions is None, "cursor_sdk is not importable")
+    def test_all_workers_share_same_model(self) -> None:
+        defs = worker_definitions()
+        models = [defn.model for defn in defs.values()]
+        first = models[0]
+        for model in models[1:]:
+            self.assertIs(model, first)
+
+    @unittest.skipIf(worker_definitions is None, "cursor_sdk is not importable")
+    def test_worker_default_model_is_grok_high_fast(self) -> None:
+        model = worker_definitions()["tdd-brief"].model
+        self.assertEqual(getattr(model, "id", ""), "grok-4.6")
+        params = _model_params(model)
+        self.assertEqual(params.get("effort"), "high")
+        self.assertEqual(params.get("fast"), "true")
 
 
 class RefactorPromptTest(unittest.TestCase):
