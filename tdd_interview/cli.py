@@ -8,6 +8,7 @@ from pathlib import Path
 from tdd_interview import auth
 from tdd_interview import session
 from tdd_interview import todo
+from tdd_interview import tutorial
 from tdd_interview import tui
 
 
@@ -28,6 +29,7 @@ HELP = """사용법: tdd-interview [--cwd PATH]
   /resume <id>   해당 세션(또는 고유 접두사). 현재 디렉터리를 먼저 보고,
                  없으면 전역에서 하나일 때만 고릅니다.
   /todo          프로젝트 To-do 대시보드. add/done/undone 으로 고칩니다.
+  /tutorial      인터뷰에서 켄트 벡 Money 예제를 단계로 봅니다.
   login          브라우저에서 Cursor 계정으로 로그인합니다.
   logout         저장된 SDK 로그인을 지웁니다.
   status         로그인 상태를 봅니다.
@@ -439,6 +441,11 @@ def interview_loop(
             if stripped == "/help":
                 for command, description in tui.SLASH_COMMANDS:
                     ui.print_system(f"{command}  {description}")
+                continue
+            if stripped == "/tutorial":
+                ui.close()
+                tutorial.run_tutorial()
+                ui.reopen()
                 continue
             notice = todo.handle_todo_command(board, stripped)
             if notice is not None:

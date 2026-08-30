@@ -54,6 +54,16 @@ class SlashCompleterTest(unittest.TestCase):
         self.assertIn("/todo add ", completions)
         self.assertIn("/todo done ", completions)
 
+    def test_tutorial_command(self) -> None:
+        from prompt_toolkit.document import Document
+
+        completer = SlashCompleter()
+        completions = [
+            item.text
+            for item in completer.get_completions(Document("/"), None)
+        ]
+        self.assertIn("/tutorial", completions)
+
 
 if __name__ == "__main__":
     unittest.main()
