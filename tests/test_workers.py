@@ -91,14 +91,38 @@ class SupervisorPolicyTest(unittest.TestCase):
         self.assertIn("stop before a Task invocation", supervisor)
         self.assertIn("generalPurpose", text)
         self.assertIn("generalPurpose", supervisor)
+        self.assertIn("last-resort fallback", text)
+        self.assertIn("last-resort fallback", supervisor)
+        self.assertIn("exact named type plus one retry / resume have failed", text)
+        self.assertIn("exact named type plus one retry / resume have failed", supervisor)
+        self.assertIn("worker brief was applied via generalPurpose fallback", text)
+        self.assertIn("worker brief was applied via generalPurpose fallback", supervisor)
+        self.assertIn(
+            "Do not stop the interview solely because the named type was rejected",
+            text,
+        )
+        self.assertIn(
+            "Do not stop the interview solely because the named type was rejected",
+            supervisor,
+        )
         self.assertIn("explore", text)
         self.assertIn("explore", supervisor)
+        self.assertIn("Never launch explore", text)
+        self.assertIn("Never launch `explore`", supervisor)
+        self.assertNotIn("Never launch generalPurpose", text)
+        self.assertNotIn("Never launch `generalPurpose`", supervisor)
         self.assertNotIn("Never use the Task tool", supervisor)
         self.assertNotIn("Never use Task", text)
         self.assertNotIn("Do not substitute Task", text)
         self.assertNotIn("Do not substitute Task", supervisor)
         self.assertIn("/agent", text)
         self.assertIn("/agent", supervisor)
+        self.assertIn("tests only, leave red, pytest/gtest", supervisor)
+        self.assertIn("do not edit tests", supervisor)
+        self.assertIn("stubs only, no behavior", supervisor)
+        self.assertIn("remove only the named duplication", supervisor)
+        self.assertIn("The Task prompt MUST start with that worker's constraints", text)
+        self.assertIn("The Task prompt MUST start with that worker's constraints", supervisor)
 
     def test_empty_vm_start_prompt_names_agent_root(self) -> None:
         text = start_prompt("/tmp/money")

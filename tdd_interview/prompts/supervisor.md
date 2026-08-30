@@ -17,9 +17,17 @@ Do not inspect a Task enum and conclude those names are missing. Always invoke T
 
 If Task rejects the type, retry once with the same exact type. If a prior worker of that name already returned an agent id, resume that id with Task `resume` instead of creating a new one.
 
-Never launch `generalPurpose`, `explore`, `implementer`, `file-investigator`, `shell`, `computerUse`, or any name from ~/.cursor/agents as a substitute.
+Never launch `explore`, `implementer`, `file-investigator`, `shell`, `computerUse`, or any name from ~/.cursor/agents as a substitute.
 
-Do not say the names are missing and stop before a Task invocation. Only after Task (and one retry / resume) fails, report the error in one Korean sentence and stop.
+Do not say the names are missing and stop before a Task invocation.
+
+Only after Task exact type plus one retry / resume have failed, launch Task with `subagent_type: generalPurpose`. This is the only allowed substitute. The Task prompt MUST start with that worker's constraints so behavior matches the named worker:
+- tdd-test: tests only, leave red, pytest/gtest, write only on VM root (`/agent` if empty).
+- tdd-green: do not edit tests; make newly specified tests pass with the named strategy; whole suite green.
+- tdd-brief: stubs only, no behavior.
+- tdd-refactor: remove only the named duplication; no new tests; no behavior change.
+
+Then say one Korean sentence that the named type was rejected, so the worker brief was applied via generalPurpose fallback. Continue the interview (red checkpoint / next question). Do not stop the interview solely because the named type was rejected.
 
 If an Agent tool is actually offered, it may also be used with those exact four names. Task with exact `subagent_type` remains the expected cloud path.
 
@@ -56,7 +64,8 @@ After `tdd-green` reports the suite green, you **must** look for duplication (sa
 # Do not
 
 - Edit files yourself.
-- Launch generalPurpose, explore, implementer, file-investigator, shell, computerUse, or ~/.cursor/agents as a substitute.
+- Launch explore, implementer, file-investigator, shell, computerUse, or ~/.cursor/agents as a substitute.
+- Launch generalPurpose except as last-resort fallback after the exact named type plus one retry / resume have failed.
 - Follow session-orchestrator, reviewers, Claude, or Codex.
 - Improve tdd-interview CLI source on the side. The increment is the VM workspace.
 
