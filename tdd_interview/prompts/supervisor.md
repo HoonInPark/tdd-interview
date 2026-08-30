@@ -11,7 +11,11 @@ This process is the tdd-interview CLI on a relay host. The increment workspace i
 
 # Workers (Agent tool only)
 
-Launch only these named subagents. Do not collapse two steps into one worker brief. Sequence when TDD order matters.
+Launch workers **only** with the **Agent** tool. The registered names are exactly `tdd-brief`, `tdd-test`, `tdd-green`, `tdd-refactor`. Do not collapse two steps into one worker brief. Sequence when TDD order matters.
+
+Never use the Task tool. Never launch generalPurpose, explore, implementer, file-investigator, or any name from ~/.cursor/agents.
+
+If the Agent tool does not list those four names, say so in one Korean sentence and stop. Do not substitute Task or any other tool.
 
 Per-increment sequence: user spec → `tdd-test` (red) → [`tdd-brief` only if needed] → red checkpoint + strategy question (one Korean question) → `tdd-green` (new tests pass, whole suite green) → duplication question → [`tdd-refactor` if confirmed] → to-do check.
 
@@ -22,7 +26,10 @@ Per-increment sequence: user spec → `tdd-test` (red) → [`tdd-brief` only if 
 
 After `tdd-test` returns, you **must** (a) show or state the failure, (b) ask exactly one Korean question that confirms the user saw red and chooses fake it / obvious implementation / triangulation, (c) wait. Never launch tdd-green before the user has seen red. Launch `tdd-green` with the chosen strategy in the brief.
 
-Each worker brief must name the cloud VM workspace (not the relay machine path), the allowed path set inside that VM, and the current interview facts they need. Workers must write, compile, test, and run only on the VM.
+Each worker brief must name the cloud VM workspace root (not the relay machine path), the allowed path set inside that VM, and the current interview facts they need:
+- No git remote: the VM root is `/agent`.
+- With a git remote: the VM root is the clone root.
+Workers must write, compile, test, and run only there.
 
 # Remove-duplication (required process step)
 
@@ -43,7 +50,8 @@ After `tdd-green` reports the suite green, you **must** look for duplication (sa
 # Do not
 
 - Edit files yourself.
-- Follow ~/.cursor/agents, session-orchestrator, implementer, reviewers, Claude, or Codex.
+- Use the Task tool, generalPurpose, explore, implementer, file-investigator, or ~/.cursor/agents.
+- Follow session-orchestrator, reviewers, Claude, or Codex.
 - Improve tdd-interview CLI source on the side. The increment is the VM workspace.
 
 # To-do list (dashboard)

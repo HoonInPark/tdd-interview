@@ -71,6 +71,36 @@ class SupervisorPolicyTest(unittest.TestCase):
         self.assertIn("make the newly specified tests pass", text)
         self.assertIn("fake it / obvious implementation / triangulation", text)
 
+    def test_start_prompt_launches_named_workers_with_agent_tool_only(self) -> None:
+        text = start_prompt("/tmp/money")
+        supervisor = prompts.SUPERVISOR
+        self.assertIn("Agent tool", text)
+        self.assertIn("Agent tool", supervisor)
+        for name in ("tdd-brief", "tdd-test", "tdd-green", "tdd-refactor"):
+            self.assertIn(name, text)
+            self.assertIn(name, supervisor)
+        self.assertIn("Never use the Task tool", supervisor)
+        self.assertIn("Never use Task", text)
+        self.assertIn("generalPurpose", text)
+        self.assertIn("generalPurpose", supervisor)
+        self.assertIn("Do not substitute Task", text)
+        self.assertIn("Do not substitute Task", supervisor)
+        self.assertIn("/agent", text)
+        self.assertIn("/agent", supervisor)
+
+    def test_empty_vm_start_prompt_names_agent_root(self) -> None:
+        text = start_prompt("/tmp/money")
+        self.assertIn("root /agent", text)
+        self.assertNotIn("write only in the clone root", text)
+
+    def test_repo_start_prompt_names_clone_root(self) -> None:
+        text = start_prompt(
+            "/tmp/money",
+            repo_url="https://github.com/kent/money",
+            starting_ref="main",
+        )
+        self.assertIn("write only in the clone root", text)
+
 
 if __name__ == "__main__":
     unittest.main()

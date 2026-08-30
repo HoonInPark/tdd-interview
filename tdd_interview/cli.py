@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -146,39 +147,85 @@ def extract_assistant_text(message: object) -> str:
     return "".join(chunks)
 
 
-def run_turn(agent: object, prompt: str, on_text=None) -> int:
-    from cursor_sdk import CursorAgentError
+SEND_RETRY_ATTEMPTS = 4
+SEND_RETRY_BACKOFF_SEC = 8
 
-    try:
-        run = agent.send(prompt)
-        agent_id = getattr(agent, "agent_id", "")
-        run_id = getattr(run, "id", "")
-        print(f"[tdd-interview] agent={agent_id} run={run_id}", file=sys.stderr)
-        for message in run.messages():
-            text = extract_assistant_text(message)
-            if not text:
-                continue
-            if on_text is not None:
-                on_text(text)
-            else:
-                sys.stdout.write(text)
-                sys.stdout.flush()
-        result = run.wait()
-    except CursorAgentError as err:
-        retryable = getattr(err, "is_retryable", False)
-        print(
-            f"기동 실패: {err} retryable={retryable}",
-            file=sys.stderr,
-        )
-        return 1
-    status = getattr(result, "status", None)
-    if status == "error":
-        print(f"실행 실패: {getattr(result, 'id', '')}", file=sys.stderr)
-        return 2
-    if on_text is None:
-        sys.stdout.write("\n")
-        sys.stdout.flush()
-    return 0
+
+def run_turn(agent: object, prompt: str, on_text=None, sleeper=None) -> int:
+    from cursor_sdk import AgentBusyError, CursorAgentError
+
+    if sleeper is None:
+        sleeper = time.sleep
+
+    last_run_id = ""
+    for attempt in range(SEND_RETRY_ATTEMPTS):
+        streamed = False
+        run_id = ""
+        try:
+            run = agent.send(prompt)
+            agent_id = getattr(agent, "agent_id", "")
+            run_id = str(getattr(run, "id", "") or "")
+            last_run_id = run_id
+            print(f"[tdd-interview] agent={agent_id} run={run_id}", file=sys.stderr)
+            for message in run.messages():
+                text = extract_assistant_text(message)
+                if not text:
+                    continue
+                streamed = True
+                if on_text is not None:
+                    on_text(text)
+                else:
+                    sys.stdout.write(text)
+                    sys.stdout.flush()
+            result = run.wait()
+        except AgentBusyError as err:
+            if attempt + 1 >= SEND_RETRY_ATTEMPTS:
+                retryable = getattr(err, "is_retryable", False)
+                print(
+                    f"기동 실패: {err} retryable={retryable}",
+                    file=sys.stderr,
+                )
+                return 1
+            delay = SEND_RETRY_BACKOFF_SEC * (2**attempt)
+            print(
+                f"[tdd-interview] retry AgentBusyError "
+                f"agent={getattr(agent, 'agent_id', '')} "
+                f"run={last_run_id} attempt={attempt + 1} sleep={delay}s",
+                file=sys.stderr,
+            )
+            sleeper(delay)
+            continue
+        except CursorAgentError as err:
+            retryable = getattr(err, "is_retryable", False)
+            print(
+                f"기동 실패: {err} retryable={retryable}",
+                file=sys.stderr,
+            )
+            return 1
+        status = str(getattr(result, "status", "") or "")
+        if status.startswith("RUN_LIFECYCLE_STATUS_"):
+            status = status[len("RUN_LIFECYCLE_STATUS_") :].lower()
+        else:
+            status = status.lower()
+        if status == "error":
+            fail_id = str(getattr(result, "id", "") or run_id)
+            if streamed or attempt + 1 >= SEND_RETRY_ATTEMPTS:
+                print(f"실행 실패: {fail_id}", file=sys.stderr)
+                return 2
+            delay = SEND_RETRY_BACKOFF_SEC * (2**attempt)
+            print(
+                f"[tdd-interview] retry empty-error "
+                f"agent={getattr(agent, 'agent_id', '')} "
+                f"run={fail_id} attempt={attempt + 1} sleep={delay}s",
+                file=sys.stderr,
+            )
+            sleeper(delay)
+            continue
+        if on_text is None:
+            sys.stdout.write("\n")
+            sys.stdout.flush()
+        return 0
+    return 1
 
 
 def start_prompt(
@@ -193,10 +240,15 @@ def start_prompt(
         workspace = "Cursor cloud VM (clone of " + repo_url
         if starting_ref:
             workspace += " at " + starting_ref
-        workspace += ")"
+        workspace += "; write only in the clone root)"
     else:
-        workspace = "Cursor cloud VM (empty workspace; no git remote)"
+        workspace = "Cursor cloud VM (empty workspace; no git remote; root /agent)"
     extra = (
+        " Launch workers only with the Agent tool using names tdd-brief, "
+        "tdd-test, tdd-green, tdd-refactor. Never use Task, generalPurpose, "
+        "explore, implementer, or file-investigator. If the Agent tool does "
+        "not list those four names, say so in one Korean sentence and stop; "
+        "do not substitute Task."
         " A Kent Beck to-do dashboard stays on screen for this project "
         "(open items and completed items). When the list changes, emit a "
         "full ```todo fenced block. Do not narrate the raw fence."
