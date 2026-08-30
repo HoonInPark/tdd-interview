@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,6 +25,7 @@ class Session:
     repo_url: str = ""
     runtime: str = ""
     starting_ref: str = ""
+    interview: dict = field(default_factory=dict)
 
     def to_json(self) -> dict:
         return {
@@ -38,11 +39,14 @@ class Session:
             "repo_url": self.repo_url,
             "runtime": self.runtime,
             "starting_ref": self.starting_ref,
+            "interview": dict(self.interview or {}),
         }
 
     @staticmethod
     def from_json(data: dict) -> "Session":
         updated = str(data.get("updated_at", ""))
+        raw_interview = data.get("interview")
+        interview = dict(raw_interview) if isinstance(raw_interview, dict) else {}
         return Session(
             id=str(data["id"]),
             agent_id=str(data["agent_id"]),
@@ -54,6 +58,7 @@ class Session:
             repo_url=str(data.get("repo_url", "")),
             runtime=str(data.get("runtime", "")),
             starting_ref=str(data.get("starting_ref", "")),
+            interview=interview,
         )
 
 

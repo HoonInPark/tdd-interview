@@ -6,6 +6,8 @@ from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from tdd_interview.cli import HELP, interview_loop
+from tdd_interview.picker import Pick
+from tdd_interview.script import GATE_TEST, InterviewRecord
 from tdd_interview.session import Session
 from tdd_interview.todo import TodoBoard
 from tdd_interview.tutorial import (
@@ -28,6 +30,7 @@ class FakeUI:
         self.closed = 0
         self.reopened = 0
         self.system: list[str] = []
+        self.assistant: list[str] = []
 
     def __enter__(self) -> "FakeUI":
         return self
@@ -50,13 +53,17 @@ class FakeUI:
         return None
 
     def print_assistant(self, text: str) -> None:
-        return None
+        self.assistant.append(text)
 
     def print_system(self, text: str) -> None:
         self.system.append(text)
 
     def set_busy(self, busy: bool) -> None:
         return None
+
+
+def sequential_picker(_record: InterviewRecord, remaining: list[str]) -> Pick:
+    return Pick(pace="slow", next_id=remaining[0])
 
 
 class SlashTutorialTest(unittest.TestCase):
@@ -291,7 +298,7 @@ class InterviewTutorialHookTest(unittest.TestCase):
         self.assertEqual(fake.closed, 1)
         self.assertEqual(fake.reopened, 1)
 
-    def test_tutorial_with_args_reaches_agent(self) -> None:
+    def test_tutorial_with_args_does_not_reach_agent(self) -> None:
         state = Session(
             id="s1",
             agent_id="a1",
@@ -299,6 +306,135 @@ class InterviewTutorialHookTest(unittest.TestCase):
             updated_at="2026-01-01T00:00:00Z",
             completed=False,
             summary="t",
+        )
+        sent: list[str] = []
+
+        class Agent:
+            agent_id = "a1"
+
+            def send(self, prompt: str) -> None:
+                sent.append(prompt)
+                raise AssertionError("agent must not receive /tutorial please")
+
+        fake = FakeUI(["/tutorial please"])
+        ran: list[bool] = []
+        board = TodoBoard(project="cwd:/tmp/x", cwd="/tmp/x")
+        with (
+            patch("tdd_interview.cli.todo.load_board", return_value=board),
+            patch("tdd_interview.cli.todo.project_label", return_value="x"),
+            patch("tdd_interview.cli.todo.save_board"),
+            patch("tdd_interview.cli.session.save"),
+            patch("tdd_interview.cli.tui.InterviewUI", return_value=fake),
+            patch(
+                "tdd_interview.cli.tutorial.run_tutorial",
+                side_effect=lambda: ran.append(True),
+            ),
+        ):
+            code, nxt = interview_loop(
+                Agent(),
+                state,
+                None,
+                picker_fn=sequential_picker,
+            )
+        self.assertEqual(ran, [])
+        self.assertEqual(sent, [])
+        self.assertEqual(code, 1)
+        self.assertIsNone(nxt)
+        self.assertTrue(any("증분 목표" in text for text in fake.assistant))
+        self.assertTrue(any("테스트 목록" in text for text in fake.assistant))
+
+
+class InterviewLoopScriptTest(unittest.TestCase):
+    def test_ordinary_answer_does_not_call_agent(self) -> None:
+        state = Session(
+            id="s1",
+            agent_id="a1",
+            cwd="/tmp/x",
+            updated_at="2026-01-01T00:00:00Z",
+            completed=False,
+            summary="t",
+        )
+        sent: list[str] = []
+
+        class Agent:
+            def send(self, prompt: str) -> None:
+                sent.append(prompt)
+                raise AssertionError("ordinary answers must not call the agent")
+
+        fake = FakeUI(["5달러 곱하기 2를 하면 10달러가 된다"])
+        board = TodoBoard(project="cwd:/tmp/x", cwd="/tmp/x")
+        with (
+            patch("tdd_interview.cli.todo.load_board", return_value=board),
+            patch("tdd_interview.cli.todo.project_label", return_value="x"),
+            patch("tdd_interview.cli.todo.save_board"),
+            patch("tdd_interview.cli.session.save"),
+            patch("tdd_interview.cli.tui.InterviewUI", return_value=fake),
+        ):
+            code, nxt = interview_loop(
+                Agent(),
+                state,
+                "must not be sent as the first turn",
+                picker_fn=sequential_picker,
+            )
+        self.assertEqual(sent, [])
+        self.assertEqual(code, 1)
+        self.assertIsNone(nxt)
+        self.assertTrue(any("증분 목표" in text for text in fake.assistant))
+
+    def test_quit_summarizes_locally(self) -> None:
+        record = InterviewRecord(
+            increment_goal="5달러 곱하기 2를 하면 10달러가 된다",
+            current_id="test_list",
+        )
+        state = Session(
+            id="s1",
+            agent_id="a1",
+            cwd="/tmp/x",
+            updated_at="2026-01-01T00:00:00Z",
+            completed=False,
+            summary="t",
+            interview=record.to_json(),
+        )
+        sent: list[str] = []
+
+        class Agent:
+            def send(self, prompt: str) -> None:
+                sent.append(prompt)
+                raise AssertionError("/quit must not call the agent")
+
+        fake = FakeUI(["/quit"])
+        board = TodoBoard(project="cwd:/tmp/x", cwd="/tmp/x")
+        with (
+            patch("tdd_interview.cli.todo.load_board", return_value=board),
+            patch("tdd_interview.cli.todo.project_label", return_value="x"),
+            patch("tdd_interview.cli.todo.save_board"),
+            patch("tdd_interview.cli.session.save"),
+            patch("tdd_interview.cli.tui.InterviewUI", return_value=fake),
+        ):
+            code, nxt = interview_loop(Agent(), state, None)
+        self.assertEqual(sent, [])
+        self.assertEqual(code, 0)
+        self.assertIsNone(nxt)
+        self.assertTrue(any("인터뷰 요약" in text for text in fake.assistant))
+        self.assertTrue(state.completed)
+
+    def test_test_gate_sends_one_focused_turn(self) -> None:
+        record = InterviewRecord(
+            increment_goal="5달러 곱하기 2를 하면 10달러가 된다",
+            test_list=["times"],
+            test_list_done=True,
+            first_test="times",
+            current_id="assert_first",
+            asked_ids=["increment_goal", "test_list", "first_test", "assert_first"],
+        )
+        state = Session(
+            id="s1",
+            agent_id="a1",
+            cwd="/tmp/x",
+            updated_at="2026-01-01T00:00:00Z",
+            completed=False,
+            summary="t",
+            interview=record.to_json(),
         )
         sent: list[str] = []
 
@@ -318,8 +454,7 @@ class InterviewTutorialHookTest(unittest.TestCase):
                 sent.append(prompt)
                 return Run()
 
-        fake = FakeUI(["/tutorial please"])
-        ran: list[bool] = []
+        fake = FakeUI(["result.amount == 10"])
         board = TodoBoard(project="cwd:/tmp/x", cwd="/tmp/x")
         with (
             patch("tdd_interview.cli.todo.load_board", return_value=board),
@@ -327,14 +462,18 @@ class InterviewTutorialHookTest(unittest.TestCase):
             patch("tdd_interview.cli.todo.save_board"),
             patch("tdd_interview.cli.session.save"),
             patch("tdd_interview.cli.tui.InterviewUI", return_value=fake),
-            patch(
-                "tdd_interview.cli.tutorial.run_tutorial",
-                side_effect=lambda: ran.append(True),
-            ),
         ):
-            code, nxt = interview_loop(Agent(), state, None)
-        self.assertEqual(ran, [])
-        self.assertEqual(sent, ["/tutorial please"])
+            code, nxt = interview_loop(
+                Agent(),
+                state,
+                None,
+                picker_fn=sequential_picker,
+            )
+        self.assertEqual(len(sent), 1)
+        self.assertIn("GATE: Launch " + GATE_TEST, sent[0])
+        self.assertIn("first_test: times", sent[0])
+        self.assertIn("assert_first: result.amount == 10", sent[0])
+        self.assertNotIn("Ask the first question", sent[0])
         self.assertEqual(code, 1)
         self.assertIsNone(nxt)
 

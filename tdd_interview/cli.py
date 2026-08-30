@@ -272,15 +272,17 @@ def start_prompt(
     return (
         SUPERVISOR
         + "\n\n---\n"
-        + "Start the live TDD interview now. Execution workspace is the "
+        + "You are the worker launcher only, not the interviewer. "
+        + "Questions come from the CLI script. Do not invent or ask "
+        + "interview questions. Execution workspace is the "
         + workspace
         + ". Relay --cwd "
         + cwd
         + " is identity only (session filter/resume on this host), not a "
         + "writable increment root. Workers must write, compile, test, and "
-        + "run only on the VM. Python=pytest, C++=gtest. Ask the first "
-        + "question in Korean. Do not launch a worker until the user has "
-        + "given enough specification. Do not edit files."
+        + "run only on the VM. Python=pytest, C++=gtest. Launch a worker "
+        + "only when this turn names a gate. Do not launch a worker until "
+        + "the user has given enough specification. Do not edit files."
         + extra
     )
 
@@ -467,16 +469,141 @@ def persist_agent(state: session.Session, agent: object, summary: str = "") -> N
     session.save(state)
 
 
+def _load_record(state: session.Session):
+    from tdd_interview.script import InterviewRecord
+
+    return InterviewRecord.from_json(state.interview)
+
+
+def _store_record(state: session.Session, record) -> None:
+    state.interview = record.to_json()
+    if record.increment_goal.strip():
+        state.summary = record.increment_goal.splitlines()[0][:200]
+
+
+def gate_launch_prompt(
+    gate: str,
+    record,
+    cwd: str,
+    repo_url: str = "",
+    starting_ref: str = "",
+    board: todo.TodoBoard | None = None,
+) -> str:
+    from tdd_interview.script import spec_for_gate
+
+    return (
+        start_prompt(cwd, repo_url=repo_url, starting_ref=starting_ref, board=board)
+        + "\n\n---\n"
+        + "GATE: Launch "
+        + gate
+        + " now via Task with subagent_type exactly "
+        + gate
+        + ". Do not ask the user a question. Do not invent tests.\n"
+        + "Interview facts:\n"
+        + spec_for_gate(record, gate)
+    )
+
+
 def interview_loop(
-    agent: object, state: session.Session, first_prompt: str | None
+    agent: object,
+    state: session.Session,
+    first_prompt: str | None = None,
+    *,
+    api_key: str = "",
+    picker_fn=None,
 ) -> tuple[int, session.Session | None]:
+    from tdd_interview.picker import pick_next_question
+    from tdd_interview.script import (
+        GATE_TEST,
+        answerable_remaining_ids,
+        format_question,
+        format_summary,
+        mark_gate_fired,
+        pending_gates,
+        submit,
+    )
+
+    del first_prompt
     board = todo.load_board(state.cwd, state.repo_url)
     label = todo.project_label(state.cwd, state.repo_url)
-    dirty = False
+    record = _load_record(state)
+    if record.current_id == "first_test" and not (
+        record.test_list_done and record.test_list
+    ):
+        answerable = answerable_remaining_ids(record)
+        if "test_list" in record.remaining_ids():
+            record.current_id = "test_list"
+        elif answerable:
+            record.current_id = answerable[0]
+        else:
+            record.current_id = ""
+    elif not record.current_id:
+        answerable = answerable_remaining_ids(record)
+        if answerable:
+            record.current_id = answerable[0]
 
     def persist() -> None:
+        _store_record(state, record)
         persist_agent(state, agent)
         todo.save_board(board)
+
+    def show_question(ui) -> None:
+        if not record.current_id:
+            return
+        record.mark_asked(record.current_id)
+        ui.print_assistant(format_question(record.current_id, extra=record.extra))
+
+    def launch_pending(ui, on_text) -> int:
+        for gate in pending_gates(record):
+            prompt = gate_launch_prompt(
+                gate,
+                record,
+                state.cwd,
+                repo_url=state.repo_url,
+                starting_ref=state.starting_ref,
+                board=board,
+            )
+            ui.set_busy(True)
+            code = run_turn(agent, prompt, on_text=on_text)
+            ui.set_busy(False)
+            if code != 0:
+                persist()
+                return code
+            mark_gate_fired(record, gate)
+            persist()
+            if gate == GATE_TEST:
+                return 0
+        return 0
+
+    def advance_question(ui) -> None:
+        remaining = record.remaining_ids()
+        if not remaining:
+            record.current_id = ""
+            persist()
+            ui.print_system(
+                "질문 은행의 모든 항목을 받았습니다. /quit 으로 끝낼 수 있습니다."
+            )
+            return
+        answerable = answerable_remaining_ids(record)
+        if picker_fn is not None:
+            picked = picker_fn(record, answerable)
+        else:
+            picked = pick_next_question(record, answerable, api_key)
+        next_id = picked.next_id
+        if next_id == "first_test" and not (
+            record.test_list_done and record.test_list
+        ):
+            from tdd_interview.picker import sequential_pick
+
+            if "test_list" in remaining:
+                next_id = "test_list"
+            else:
+                next_id = sequential_pick(answerable).next_id
+        record.last_pace = picked.pace
+        record.current_id = next_id
+        persist()
+        show_question(ui)
+        persist()
 
     with tui.InterviewUI(board, label) as ui:
         def on_text(text: str) -> None:
@@ -487,13 +614,11 @@ def interview_loop(
             if visible.strip():
                 ui.print_assistant(visible)
 
-        if first_prompt is not None:
-            ui.set_busy(True)
-            code = run_turn(agent, first_prompt, on_text=on_text)
-            ui.set_busy(False)
-            persist()
-            if code != 0:
-                return code, None
+        show_question(ui)
+        persist()
+        code = launch_pending(ui, on_text)
+        if code != 0:
+            return code, None
         while True:
             try:
                 line = ui.read_line()
@@ -520,8 +645,6 @@ def interview_loop(
                 todo.save_board(board)
                 ui.refresh()
                 ui.print_system(notice)
-                if stripped not in ("/todo", "/todo help"):
-                    dirty = True
                 continue
             if stripped == "/resume" or stripped.startswith("/resume "):
                 persist()
@@ -539,31 +662,25 @@ def interview_loop(
                     continue
                 return 0, picked
             if stripped in ("/quit", "종료"):
-                ui.set_busy(True)
-                code = run_turn(
-                    agent,
-                    "The user ended the session. Summarize and stop.",
-                    on_text=on_text,
-                )
-                ui.set_busy(False)
+                ui.print_assistant(format_summary(record))
                 state.completed = True
+                _store_record(state, record)
                 persist_agent(state, agent, summary="종료")
                 todo.save_board(board)
-                return (0 if code == 0 else code), None
-            prompt = line
-            if dirty:
-                prompt = (
-                    line
-                    + "\n\nThe user updated the project to-do dashboard:\n"
-                    + todo.as_fence(board)
-                )
-                dirty = False
-            ui.set_busy(True)
-            code = run_turn(agent, prompt, on_text=on_text)
-            ui.set_busy(False)
+                return 0, None
+            result = submit(record, line)
             persist()
+            if not result.accepted:
+                if result.extra:
+                    ui.print_system(result.extra)
+                    ui.print_assistant(
+                        format_question(record.current_id, extra=result.extra)
+                    )
+                continue
+            code = launch_pending(ui, on_text)
             if code != 0:
                 return code, None
+            advance_question(ui)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -620,16 +737,11 @@ def main(argv: list[str] | None = None) -> int:
         try:
             with Agent.create(options) as agent:
                 persist_agent(state, agent)
-                board = todo.load_board(cwd, repo_url)
                 code, nxt = interview_loop(
                     agent,
                     state,
-                    start_prompt(
-                        cwd,
-                        repo_url=repo_url,
-                        starting_ref=starting_ref,
-                        board=board,
-                    ),
+                    None,
+                    api_key=api_key,
                 )
             if nxt is None:
                 return code
@@ -667,7 +779,7 @@ def main(argv: list[str] | None = None) -> int:
             with Agent.resume(state.agent_id, options) as agent:
                 persist_agent(state, agent)
                 print("세션을 이어서 진행합니다: " + state.id)
-                code, nxt = interview_loop(agent, state, None)
+                code, nxt = interview_loop(agent, state, None, api_key=api_key)
         except CursorAgentError as err:
             print(f"기동 실패: {err}", file=sys.stderr)
             return 1
