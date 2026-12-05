@@ -4,10 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tdd-interview"
-version = "0.3.0"
+version = "0.5.0"
 description = "Live TDD interview CLI that runs Cursor supervisor and worker agents"
 requires-python = ">=3.10"
-dependencies = ["cursor-sdk", "prompt_toolkit>=3.0"]
+dependencies = [
+    "cursor-sdk",
+    "prompt_toolkit>=3.0",
+    "fastapi",
+    "uvicorn",
+]
 
 [project.scripts]
 tdd-interview = "tdd_interview.cli:main"
@@ -16,4 +21,9 @@ tdd-interview = "tdd_interview.cli:main"
 include = ["tdd_interview*"]
 
 [tool.setuptools.package-data]
-tdd_interview = ["prompts/*.md", "sdk_login.mjs"]
+tdd_interview = [
+    "prompts/*.md",
+    "sdk_login.mjs",
+    "beck_tutorial_steps.json",
+    "web/static/*",
+]

@@ -59,7 +59,8 @@ tdd-interview /resume <id>
 
 - 인자 없음: 현재 디렉터리를 세션 식별 경로로 인터뷰를 시작합니다.
 - `--cwd PATH`: 그 경로를 세션 식별에 씁니다.
-- 인터뷰에서 `/`를 치면 Codex처럼 명령 목록이 뜨고 화살표로 고릅니다 (`/todo`, `/resume`, `/quit`, `/help`).
+- 인터뷰에서 `/`를 치면 Codex처럼 명령 목록이 뜨고 화살표로 고릅니다 (`/todo`, `/tutorial`, `/resume`, `/quit`, `/help`).
+- `/tutorial`: 인터뷰 화면을 잠시 닫고 켄트 벡 Part I Money 예제를 단계로 봅니다. 오른쪽은 다음, 왼쪽은 이전, Esc는 인터뷰로 돌아갑니다.
 - `/todo add 항목`, `/todo done 번호또는내용`, `/todo undone 번호또는내용` 으로 대시보드를 직접 고칠 수 있습니다. 감독 에이전트도 책에서처럼 목록을 갱신합니다.
 - To-do 는 `~/.tdd-interview/todos/` 에 프로젝트 단위로 남습니다. 세션을 바꿔도 같은 프로젝트면 목록이 이어집니다.
 - `/resume`: Codex/Claude와 같이 **현재 디렉터리** 세션만 보여 줍니다. 검색·Cwd/All·Active/Archived·Updated/Created를 바꿀 수 있습니다.

@@ -13,6 +13,7 @@ from tdd_interview.todo import TodoBoard, board_rows, header_line, render_board
 
 SLASH_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/todo", "프로젝트 To-do 대시보드 (add/done/undone)"),
+    ("/tutorial", "켄트 벡 Money 예제를 단계로 봅니다"),
     ("/resume", "저장된 세션을 이어갑니다"),
     ("/quit", "이 인터뷰를 끝냅니다"),
     ("/help", "명령을 보여 줍니다"),
@@ -450,7 +451,7 @@ class InterviewUI:
         if self.busy:
             msg = "실행 중…  To-do 대시보드는 위에 고정되어 있습니다"
         else:
-            msg = "enter 전송  ·  /todo add  ·  /todo done  ·  /resume  ·  /quit"
+            msg = "enter 전송  ·  /todo add  ·  /todo done  ·  /resume  ·  /tutorial  ·  /quit"
         return [("class:status", msg)]
 
     def close(self, final: bool = False) -> None:

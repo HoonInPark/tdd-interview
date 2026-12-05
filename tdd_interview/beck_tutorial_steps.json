@@ -1,0 +1,965 @@
+[
+  {
+    "id": "todo_board_start",
+    "title": "할 일 목록부터 적는다",
+    "phase": "todo",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": false}
+    ],
+    "code": [{"kind": "NOTE", "text": "코드 없음. 카드에 두 줄만 적는다."}],
+    "explain": [
+      "벡은 코드보다 목록을 먼저 만든다.",
+      "진짜 요구는 환율이 걸린 다중 통화 덧셈이지만 그건 너무 크다.",
+      "그래서 작고 확실한 곱셈부터 한 줄 아래에 적어 둔다.",
+      "목록은 '지금 할 것 하나'와 '나중에 할 것'을 분리하는 장치다."
+    ]
+  },
+  {
+    "id": "multiplication_test_red",
+    "title": "곱셈 테스트를 먼저 쓴다 (컴파일 실패)",
+    "phase": "red",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": false}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testMultiplication() {\n  Dollar five = new Dollar(5);\n  five.times(2);\n  assertEquals(10, five.amount);\n}"},
+      {"kind": "RESULT", "text": "RED — 컴파일조차 안 된다. Dollar 클래스, 생성자, times(), amount 필드가 전부 없다."}
+    ],
+    "explain": [
+      "존재하지 않는 API를 테스트가 먼저 호출한다.",
+      "테스트를 쓰는 행위가 곧 인터페이스 설계다.",
+      "amount를 public으로 읽는 건 지금은 타협이고, 곧바로 목록에 빚으로 남긴다.",
+      "컴파일 에러도 빨간 막대의 한 종류로 센다."
+    ],
+    "highlight": "첫 테스트 등장. 프로덕션 코드는 아직 한 줄도 없다."
+  },
+  {
+    "id": "dollar_stub_compiles",
+    "title": "컴파일만 되게 만든다 (아직 빨강)",
+    "phase": "red",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": false}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "class Dollar {\n  int amount;\n  Dollar(int amount) {\n  }\n  void times(int multiplier) {\n  }\n}"},
+      {"kind": "RESULT", "text": "RED — 컴파일 통과. expected 10 but was 0. 이제 진짜 단정 실패다."}
+    ],
+    "explain": [
+      "벡은 컴파일 에러를 고치는 것과 테스트를 통과시키는 것을 구분한다.",
+      "생성자 인자를 일부러 무시한 빈 껍데기를 먼저 만든다.",
+      "목표는 '실패 원인이 단정 하나'인 상태에 도달하는 것이다.",
+      "이 지점에서 처음으로 제대로 된 빨간 막대를 본다."
+    ],
+    "highlight": "빈 Dollar 스텁 추가. 컴파일 실패 → 단정 실패로 실패의 종류가 바뀜."
+  },
+  {
+    "id": "multiplication_fake_green",
+    "title": "가짜로 초록 만들기 (Fake It)",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": false},
+      {"text": "Make amount private", "done": false}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "class Dollar {\n  int amount = 10;\n  Dollar(int amount) {\n  }\n  void times(int multiplier) {\n  }\n}"},
+      {"kind": "RESULT", "text": "GREEN — 상수 하나로 통과. 부끄럽지만 막대는 초록이다."}
+    ],
+    "explain": [
+      "정답을 상수로 박아 넣어 최단 시간에 초록을 만든다.",
+      "초록 막대는 심리적 기준선이다. 여기서부터는 리팩터링으로 진짜 구현에 도달한다.",
+      "테스트가 public 필드를 읽고 있으니 'Make amount private'를 목록에 추가한다.",
+      "빚을 지웠다는 사실 자체를 카드에 남기는 게 요점이다."
+    ],
+    "highlight": "amount = 10 상수. 첫 초록 막대. 목록에 Make amount private 추가."
+  },
+  {
+    "id": "multiplication_remove_duplication",
+    "title": "가짜를 실제 구현으로 (중복 제거)",
+    "phase": "refactor",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": false},
+      {"text": "Dollar side effects?", "done": false},
+      {"text": "Money rounding?", "done": false}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "class Dollar {\n  int amount;\n  Dollar(int amount) {\n    this.amount = amount;\n  }\n  void times(int multiplier) {\n    amount = amount * multiplier;\n  }\n}"},
+      {"kind": "RESULT", "text": "GREEN 유지 — 매 단계마다 테스트를 다시 돌린다."}
+    ],
+    "explain": [
+      "10은 5 * 2이다. 즉 테스트의 데이터가 구현에 복사돼 있었다.",
+      "10 → 5 * 2 → amount * multiplier 순서로 상수를 변수로 밀어낸다.",
+      "이게 벡이 말하는 '테스트와 코드 사이의 중복 제거'다. 초록을 유지한 채 한다.",
+      "times가 자기 상태를 바꾸는 게 눈에 걸려 side effects를, 통화 반올림 문제를 rounding으로 적어 둔다."
+    ],
+    "highlight": "$5 * 2 = $10 완료. 상수 제거. Dollar side effects?, Money rounding? 추가."
+  },
+  {
+    "id": "side_effect_test_red",
+    "title": "같은 객체를 두 번 곱해 본다",
+    "phase": "red",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": false},
+      {"text": "Dollar side effects?", "done": false},
+      {"text": "Money rounding?", "done": false}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testMultiplication() {\n  Dollar five = new Dollar(5);\n  Dollar product = five.times(2);\n  assertEquals(10, product.amount);\n  product = five.times(3);\n  assertEquals(15, product.amount);\n}"},
+      {"kind": "RESULT", "text": "RED — times가 void라 컴파일 실패. 반환값이 필요해졌다."}
+    ],
+    "explain": [
+      "five를 두 번 재사용하는 순간 파괴적 변경이 드러난다.",
+      "벡은 이 문제를 말로 논증하지 않고 테스트로 드러낸다.",
+      "테스트가 요구하는 형태가 곧 값 객체(value object) 설계다.",
+      "'$5'는 영수증처럼 변하지 않아야 한다는 도메인 직관과 맞는다."
+    ],
+    "highlight": "테스트가 times의 반환값을 요구하도록 바뀜."
+  },
+  {
+    "id": "value_object_green",
+    "title": "times가 새 Dollar를 반환한다",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": false},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "class Dollar {\n  int amount;\n  Dollar(int amount) {\n    this.amount = amount;\n  }\n  Dollar times(int multiplier) {\n    return new Dollar(amount * multiplier);\n  }\n}"},
+      {"kind": "RESULT", "text": "GREEN"}
+    ],
+    "explain": [
+      "생성자에서만 상태를 정하고 이후엔 바꾸지 않는다. 값 객체 패턴이다.",
+      "부작용이 사라지면 별칭(aliasing) 버그 계열이 통째로 사라진다.",
+      "값 객체는 대신 equals를 요구한다. 다음 항목이 자연스럽게 정해진다.",
+      "설계 결정이 '추측'이 아니라 '테스트가 만든 압력'에서 나왔다는 점에 주목."
+    ],
+    "highlight": "Dollar side effects? 완료. 불변 값 객체 확정."
+  },
+  {
+    "id": "equality_test_red",
+    "title": "동치성 테스트를 쓴다",
+    "phase": "red",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": false},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": false},
+      {"text": "hashCode()", "done": false}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testEquality() {\n  assertTrue(new Dollar(5).equals(new Dollar(5)));\n}"},
+      {"kind": "RESULT", "text": "RED — 기본 equals는 참조 비교라 실패."}
+    ],
+    "explain": [
+      "값 객체를 쓰려면 '금액이 같으면 같다'가 성립해야 한다.",
+      "equals를 구현하면 hashCode도 함께 다뤄야 하므로 둘 다 목록에 올린다.",
+      "다만 hashCode는 지금 필요 없어서 적어만 두고 미룬다. YAGNI의 실전 형태다.",
+      "목록은 '잊지 않기 위한 장치'이지 '지금 하라는 명령'이 아니다."
+    ],
+    "highlight": "equals(), hashCode() 목록 추가."
+  },
+  {
+    "id": "equality_fake_green",
+    "title": "return true로 초록 (다시 Fake It)",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": false},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": false},
+      {"text": "hashCode()", "done": false}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "public boolean equals(Object object) {\n  return true;\n}"},
+      {"kind": "RESULT", "text": "GREEN — 명백히 틀린 구현인데도 통과한다."}
+    ],
+    "explain": [
+      "일부러 틀린 구현으로 초록을 만든다.",
+      "이 초록은 '테스트가 아직 부족하다'는 신호를 준다.",
+      "equals()는 아직 완료로 체크하지 않는다. 진짜로 동작해야 지운다.",
+      "벡은 이 상태를 부끄러움이 아니라 다음 테스트를 부르는 힌트로 쓴다."
+    ],
+    "highlight": "equals가 항상 true. 삼각측량이 필요한 상태."
+  },
+  {
+    "id": "equality_triangulate_red",
+    "title": "삼각측량 — 다른 값도 비교한다",
+    "phase": "red",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": false},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": false},
+      {"text": "hashCode()", "done": false}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testEquality() {\n  assertTrue(new Dollar(5).equals(new Dollar(5)));\n  assertFalse(new Dollar(5).equals(new Dollar(6)));\n}"},
+      {"kind": "RESULT", "text": "RED — assertFalse가 깨진다. return true의 정체가 드러났다."}
+    ],
+    "explain": [
+      "예제를 하나 더 주면 일반화 방향이 한 가지로 좁혀진다. 이게 삼각측량이다.",
+      "1개 예제로는 상수가, 2개 예제로는 식이 필요해진다.",
+      "구현이 명백할 때는 그냥 쓰면 되고, 막힐 때 이 기법을 꺼낸다.",
+      "여기선 '어떻게 일반화할지 보여 주는 도구'로 일부러 쓰고 있다."
+    ],
+    "highlight": "부정 케이스 추가."
+  },
+  {
+    "id": "equality_real_green",
+    "title": "진짜 equals 구현",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": false},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": true},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "public boolean equals(Object object) {\n  Dollar dollar = (Dollar) object;\n  return amount == dollar.amount;\n}"},
+      {"kind": "RESULT", "text": "GREEN"}
+    ],
+    "explain": [
+      "true 상수가 amount 비교로 일반화됐다.",
+      "null 비교와 다른 타입 비교는 아직 구멍이지만 지금 필요가 없다.",
+      "그래서 고치지 않고 'Equal null', 'Equal object'로 목록에 남긴다.",
+      "필요가 생길 때 테스트로 다시 불러오는 게 이 방식의 규율이다."
+    ],
+    "highlight": "equals() 완료. Equal null, Equal object 추가."
+  },
+  {
+    "id": "multiplication_test_uses_equals",
+    "title": "곱셈 테스트를 equals로 다시 쓴다",
+    "phase": "refactor",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": false},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": true},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testMultiplication() {\n  Dollar five = new Dollar(5);\n  assertEquals(new Dollar(10), five.times(2));\n  assertEquals(new Dollar(15), five.times(3));\n}"},
+      {"kind": "RESULT", "text": "GREEN 유지 — 동작은 그대로, 테스트 표현만 바뀜."}
+    ],
+    "explain": [
+      "필드를 들여다보는 테스트에서 객체끼리 비교하는 테스트로 바꾼다.",
+      "테스트가 도메인 언어에 가까워지고, 구현 세부에서 떨어진다.",
+      "대가가 있다. 이제 곱셈 테스트가 equals의 정확성에 의존한다.",
+      "벡은 이 결합을 인지하고 받아들인다. 완벽함보다 진행이 중요하다."
+    ],
+    "highlight": "테스트가 amount 필드를 더 이상 읽지 않음."
+  },
+  {
+    "id": "make_amount_private",
+    "title": "amount를 private으로",
+    "phase": "refactor",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": true},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": true},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "class Dollar {\n  private int amount;\n  Dollar(int amount) {\n    this.amount = amount;\n  }\n  Dollar times(int multiplier) {\n    return new Dollar(amount * multiplier);\n  }\n  public boolean equals(Object object) {\n    Dollar dollar = (Dollar) object;\n    return amount == dollar.amount;\n  }\n}"},
+      {"kind": "RESULT", "text": "GREEN"}
+    ],
+    "explain": [
+      "테스트가 필드를 안 쓰게 된 다음에야 캡슐화가 공짜가 된다.",
+      "순서가 핵심이다. 먼저 테스트를 옮기고, 그 다음 접근 지정자를 좁힌다.",
+      "목록에 적어 둔 빚 하나를 여기서 갚는다.",
+      "이제 Dollar는 완결된 작은 값 객체다. 다음 통화로 넘어갈 준비가 됐다."
+    ],
+    "highlight": "Make amount private 완료."
+  },
+  {
+    "id": "franc_test_red",
+    "title": "5 CHF * 2 = 10 CHF 테스트",
+    "phase": "red",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": true},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": true},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "5 CHF * 2 = 10 CHF", "done": false}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testFrancMultiplication() {\n  Franc five = new Franc(5);\n  assertEquals(new Franc(10), five.times(2));\n  assertEquals(new Franc(15), five.times(3));\n}"},
+      {"kind": "RESULT", "text": "RED — Franc 클래스가 없다."}
+    ],
+    "explain": [
+      "다중 통화라는 큰 목표로 가는 다리로, 두 번째 통화를 세운다.",
+      "Dollar 테스트를 그대로 복사해 이름만 바꾼다. 벡은 이 복사를 숨기지 않는다.",
+      "먼저 동작하게 만들고, 중복은 초록 막대 위에서 지운다는 순서다.",
+      "지금 억지로 일반화하면 무엇을 일반화해야 하는지 모른 채 추측하게 된다."
+    ],
+    "highlight": "5 CHF * 2 = 10 CHF 목록 추가. 테스트 복사."
+  },
+  {
+    "id": "franc_copy_green",
+    "title": "Franc을 복사해 초록",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": true},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": true},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "5 CHF * 2 = 10 CHF", "done": true},
+      {"text": "Dollar/Franc duplication", "done": false},
+      {"text": "Common equals", "done": false},
+      {"text": "Common times", "done": false}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "class Franc {\n  private int amount;\n  Franc(int amount) {\n    this.amount = amount;\n  }\n  Franc times(int multiplier) {\n    return new Franc(amount * multiplier);\n  }\n  public boolean equals(Object object) {\n    Franc franc = (Franc) object;\n    return amount == franc.amount;\n  }\n}"},
+      {"kind": "RESULT", "text": "GREEN — 단, Dollar와 거의 글자까지 같다."}
+    ],
+    "explain": [
+      "클래스 하나를 통째로 복사해 붙였다. 죄를 지었지만 초록이다.",
+      "중요한 건 그 죄를 즉시 카드에 적는 것이다.",
+      "Dollar/Franc duplication, Common equals, Common times 세 항목이 이렇게 생긴다.",
+      "이제 다음 몇 단계는 새 기능이 아니라 이 중복을 지우는 작업이다."
+    ],
+    "highlight": "5 CHF * 2 = 10 CHF 완료. 중복 항목 3개 추가."
+  },
+  {
+    "id": "extract_money_superclass",
+    "title": "Money 상위 클래스로 equals 올리기",
+    "phase": "refactor",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": true},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": true},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "5 CHF * 2 = 10 CHF", "done": true},
+      {"text": "Dollar/Franc duplication", "done": false},
+      {"text": "Common equals", "done": true},
+      {"text": "Common times", "done": false},
+      {"text": "Compare Francs with Dollars", "done": false}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "class Money {\n  protected int amount;\n\n  public boolean equals(Object object) {\n    Money money = (Money) object;\n    return amount == money.amount;\n  }\n}\n\nclass Dollar extends Money { ... }\nclass Franc extends Money { ... }"},
+      {"kind": "RESULT", "text": "GREEN — 두 클래스의 equals를 지우고 Money 것만 남긴다."}
+    ],
+    "explain": [
+      "빈 상위 클래스를 만들고, 필드를 올리고, equals를 한쪽만 올려 초록을 확인한 뒤 나머지를 지운다.",
+      "한 번에 다 옮기지 않고 잘게 쪼개는 게 벡의 리팩터링 리듬이다.",
+      "private가 protected로 잠깐 느슨해진다. 임시 타협이다.",
+      "Money가 amount를 비교하게 되자 곧바로 문제가 보인다: Franc(5)와 Dollar(5)가 같다고 나온다."
+    ],
+    "highlight": "Common equals 완료. Compare Francs with Dollars 추가."
+  },
+  {
+    "id": "franc_is_not_dollar_red",
+    "title": "Franc과 Dollar는 다르다",
+    "phase": "red",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": true},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": true},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "5 CHF * 2 = 10 CHF", "done": true},
+      {"text": "Dollar/Franc duplication", "done": false},
+      {"text": "Common equals", "done": true},
+      {"text": "Common times", "done": false},
+      {"text": "Compare Francs with Dollars", "done": false}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testFrancIsNotDollar() {\n  assertFalse(new Franc(5).equals(new Dollar(5)));\n}"},
+      {"kind": "RESULT", "text": "RED — amount만 비교하므로 true가 나온다."}
+    ],
+    "explain": [
+      "리팩터링이 만든 결함을 곧바로 테스트로 고정한다.",
+      "5프랑과 5달러는 금액이 같아도 같은 값이 아니다. 도메인이 그렇다.",
+      "결함을 발견하면 먼저 테스트로 재현하고 그 다음 고친다.",
+      "이 테스트는 나중에 통화 개념을 도입할 때 안전망으로 계속 남는다."
+    ],
+    "highlight": "사과와 오렌지를 구분하는 테스트 등장."
+  },
+  {
+    "id": "class_based_equals_green",
+    "title": "클래스까지 비교해 초록 (임시)",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": true},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": true},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "5 CHF * 2 = 10 CHF", "done": true},
+      {"text": "Dollar/Franc duplication", "done": false},
+      {"text": "Common equals", "done": true},
+      {"text": "Common times", "done": false},
+      {"text": "Compare Francs with Dollars", "done": true},
+      {"text": "Currency?", "done": false}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "public boolean equals(Object object) {\n  Money money = (Money) object;\n  return amount == money.amount\n      && getClass().equals(money.getClass());\n}"},
+      {"kind": "RESULT", "text": "GREEN"}
+    ],
+    "explain": [
+      "지금 손에 있는 도구는 클래스뿐이라 클래스를 비교한다.",
+      "벡은 이게 도메인 코드에 자바 클래스가 새어 나온 냄새라고 스스로 지적한다.",
+      "제대로 된 해법은 통화(currency)라는 개념이고, 그래서 'Currency?'를 적는다.",
+      "냄새를 알면서도 지금 고치지 않는다. 필요가 아직 강하지 않다."
+    ],
+    "highlight": "Compare Francs with Dollars 완료. Currency? 추가."
+  },
+  {
+    "id": "factory_methods_refactor",
+    "title": "팩터리 메서드로 서브클래스 감추기",
+    "phase": "refactor",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": true},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": true},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "5 CHF * 2 = 10 CHF", "done": true},
+      {"text": "Dollar/Franc duplication", "done": false},
+      {"text": "Common equals", "done": true},
+      {"text": "Common times", "done": false},
+      {"text": "Compare Francs with Dollars", "done": true},
+      {"text": "Currency?", "done": false}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "abstract class Money {\n  protected int amount;\n\n  static Money dollar(int amount) {\n    return new Dollar(amount);\n  }\n  static Money franc(int amount) {\n    return new Franc(amount);\n  }\n\n  abstract Money times(int multiplier);\n}"},
+      {"kind": "TEST", "text": "public void testMultiplication() {\n  Money five = Money.dollar(5);\n  assertEquals(Money.dollar(10), five.times(2));\n  assertEquals(Money.dollar(15), five.times(3));\n}"},
+      {"kind": "RESULT", "text": "GREEN"}
+    ],
+    "explain": [
+      "테스트가 new Dollar(...) 대신 Money.dollar(...)를 쓰게 바꾼다.",
+      "이제 테스트는 구체 클래스가 무엇인지 모른다. 나중에 서브클래스를 지울 자유가 생긴다.",
+      "선언 타입도 Money로 올리고, times는 abstract로 선언해 두 구현을 하나의 계약으로 묶는다.",
+      "리팩터링이 다음 리팩터링의 문을 열어 주는 전형적인 순서다."
+    ],
+    "highlight": "Money.dollar / Money.franc 도입. Money는 abstract, times는 추상 메서드."
+  },
+  {
+    "id": "currency_test_red",
+    "title": "통화 테스트",
+    "phase": "red",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": true},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": true},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "5 CHF * 2 = 10 CHF", "done": true},
+      {"text": "Dollar/Franc duplication", "done": false},
+      {"text": "Common equals", "done": true},
+      {"text": "Common times", "done": false},
+      {"text": "Compare Francs with Dollars", "done": true},
+      {"text": "Currency?", "done": false}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testCurrency() {\n  assertEquals(\"USD\", Money.dollar(1).currency());\n  assertEquals(\"CHF\", Money.franc(1).currency());\n}"},
+      {"kind": "RESULT", "text": "RED — currency()가 없다."}
+    ],
+    "explain": [
+      "통화를 문자열로 시작한다. 열거형이나 통화 객체는 아직 과잉이다.",
+      "가장 단순한 표현으로 개념을 먼저 코드에 들여놓는다.",
+      "이 한 걸음이 나중에 두 서브클래스를 지울 근거가 된다.",
+      "equals가 클래스에 의존하던 냄새의 해독제가 여기서 준비된다."
+    ],
+    "highlight": "통화 개념 도입 시작."
+  },
+  {
+    "id": "currency_green",
+    "title": "currency 필드와 생성자 통합",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": true},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": true},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "5 CHF * 2 = 10 CHF", "done": true},
+      {"text": "Dollar/Franc duplication", "done": false},
+      {"text": "Common equals", "done": true},
+      {"text": "Common times", "done": false},
+      {"text": "Compare Francs with Dollars", "done": true},
+      {"text": "Currency?", "done": true}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "abstract class Money {\n  protected int amount;\n  protected String currency;\n\n  Money(int amount, String currency) {\n    this.amount = amount;\n    this.currency = currency;\n  }\n  String currency() {\n    return currency;\n  }\n}\n\nclass Dollar extends Money {\n  Dollar(int amount, String currency) {\n    super(amount, currency);\n  }\n}"},
+      {"kind": "IMPL", "text": "static Money dollar(int amount) {\n  return new Dollar(amount, \"USD\");\n}\nstatic Money franc(int amount) {\n  return new Franc(amount, \"CHF\");\n}"},
+      {"kind": "RESULT", "text": "GREEN"}
+    ],
+    "explain": [
+      "통화 문자열을 서브클래스 안에 두다가, 생성자 인자로 밀어 올린다.",
+      "그러면 두 생성자가 완전히 같아져 상위 클래스 하나로 합칠 수 있다.",
+      "\"USD\"/\"CHF\"를 아는 유일한 장소가 팩터리 메서드가 된다.",
+      "'차이를 위로 밀어내면 클래스가 같아진다'는 패턴을 눈으로 확인하는 단계다."
+    ],
+    "highlight": "Currency? 완료. 생성자가 Money로 올라가 서브클래스가 거의 비어 있다."
+  },
+  {
+    "id": "unify_times_refactor",
+    "title": "times를 하나로 합치기",
+    "phase": "refactor",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": true},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": true},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "5 CHF * 2 = 10 CHF", "done": true},
+      {"text": "Dollar/Franc duplication", "done": false},
+      {"text": "Common equals", "done": true},
+      {"text": "Common times", "done": true},
+      {"text": "Compare Francs with Dollars", "done": true},
+      {"text": "Currency?", "done": true},
+      {"text": "Delete testFrancMultiplication?", "done": false}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "class Franc extends Money {\n  Money times(int multiplier) {\n    return Money.franc(amount * multiplier);\n  }\n}\n\nclass Money {\n  Money times(int multiplier) {\n    return new Money(amount * multiplier, currency);\n  }\n}"},
+      {"kind": "RESULT", "text": "GREEN — Money가 더 이상 abstract가 아니어도 된다."}
+    ],
+    "explain": [
+      "먼저 각 서브클래스의 times가 팩터리를 쓰게 바꿔 반환 타입을 Money로 맞춘다.",
+      "그러면 두 구현이 '금액 곱하고 같은 통화로 만들기'라는 한 문장으로 겹친다.",
+      "공통 구현을 Money로 올리고 Money를 구체 클래스로 만든다.",
+      "이 시점에서 두 서브클래스는 존재 이유가 거의 없어진다."
+    ],
+    "highlight": "Common times 완료. Money가 concrete. Delete testFrancMultiplication? 추가."
+  },
+  {
+    "id": "equals_by_currency_green",
+    "title": "equals가 통화를 비교하도록",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": true},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": true},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "5 CHF * 2 = 10 CHF", "done": true},
+      {"text": "Dollar/Franc duplication", "done": false},
+      {"text": "Common equals", "done": true},
+      {"text": "Common times", "done": true},
+      {"text": "Compare Francs with Dollars", "done": true},
+      {"text": "Currency?", "done": true},
+      {"text": "Delete testFrancMultiplication?", "done": false}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testDifferentClassEquality() {\n  assertTrue(new Money(10, \"CHF\").equals(new Franc(10, \"CHF\")));\n}"},
+      {"kind": "IMPL", "text": "public boolean equals(Object object) {\n  Money money = (Money) object;\n  return amount == money.amount\n      && currency().equals(money.currency());\n}"},
+      {"kind": "RESULT", "text": "RED → GREEN — 클래스 비교를 통화 비교로 교체."}
+    ],
+    "explain": [
+      "'클래스가 달라도 통화와 금액이 같으면 같다'를 테스트로 명시한다.",
+      "그 테스트가 getClass() 비교를 걷어낼 근거가 된다.",
+      "Currency? 항목을 처리해 둔 덕분에 이제 도메인 언어로 비교할 수 있다.",
+      "이 교체 후에는 Dollar와 Franc이 정말로 필요 없어진다."
+    ],
+    "highlight": "getClass() 비교 제거 → currency 비교."
+  },
+  {
+    "id": "delete_dollar_franc_subclasses",
+    "title": "Dollar와 Franc 삭제",
+    "phase": "refactor",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "$5 * 2 = $10", "done": true},
+      {"text": "Make amount private", "done": true},
+      {"text": "Dollar side effects?", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "equals()", "done": true},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "5 CHF * 2 = 10 CHF", "done": true},
+      {"text": "Dollar/Franc duplication", "done": true},
+      {"text": "Common equals", "done": true},
+      {"text": "Common times", "done": true},
+      {"text": "Compare Francs with Dollars", "done": true},
+      {"text": "Currency?", "done": true},
+      {"text": "Delete testFrancMultiplication?", "done": true}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "class Money {\n  protected int amount;\n  protected String currency;\n\n  Money(int amount, String currency) { ... }\n\n  static Money dollar(int amount) { return new Money(amount, \"USD\"); }\n  static Money franc(int amount)  { return new Money(amount, \"CHF\"); }\n\n  Money times(int multiplier) {\n    return new Money(amount * multiplier, currency);\n  }\n  public boolean equals(Object object) { ... }\n}"},
+      {"kind": "RESULT", "text": "GREEN — 서브클래스와 중복 테스트를 지운 뒤에도 전체 초록."}
+    ],
+    "explain": [
+      "빈 서브클래스를 지우고 팩터리가 직접 Money를 만든다.",
+      "같은 코드를 두 번 검증하던 testFrancMultiplication 계열 테스트도 함께 지운다.",
+      "테스트를 지우는 건 '자신감이 줄지 않을 때만' 한다는 게 판단 기준이다.",
+      "Part I 전반부의 목표였던 Dollar/Franc 중복이 여기서 완전히 사라진다."
+    ],
+    "highlight": "Dollar/Franc duplication 완료. 클래스 계층이 Money 하나로 붕괴."
+  },
+  {
+    "id": "simple_addition_red",
+    "title": "$5 + $5 = $10",
+    "phase": "red",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "Money rounding?", "done": false},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "$5 + $5 = $10", "done": false}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testSimpleAddition() {\n  Money five = Money.dollar(5);\n  Expression sum = five.plus(five);\n  Bank bank = new Bank();\n  Money reduced = bank.reduce(sum, \"USD\");\n  assertEquals(Money.dollar(10), reduced);\n}"},
+      {"kind": "RESULT", "text": "RED — Expression, Bank, plus, reduce가 모두 없다."}
+    ],
+    "explain": [
+      "덧셈으로 넘어가면서 벡은 은유(metaphor)를 먼저 정한다: 산술식과 통화 환산.",
+      "plus는 즉시 Money를 주지 않고 '식(Expression)'을 만든다.",
+      "그 식을 Bank가 하나의 통화로 환산(reduce)한다. 다중 통화가 자연스럽게 들어올 자리다.",
+      "완료된 항목이 많아졌으니 보드를 남은 것 중심으로 정리한다."
+    ],
+    "highlight": "Expression / Bank / reduce 은유 도입. 목록 정리."
+  },
+  {
+    "id": "simple_addition_fake_green",
+    "title": "가짜 Bank로 초록",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "Money rounding?", "done": false},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "$5 + $5 = $10", "done": true},
+      {"text": "Return Money from $5 + $5", "done": false},
+      {"text": "Bank.reduce(Money)", "done": false},
+      {"text": "Reduce Money with conversion", "done": false},
+      {"text": "Reduce(Bank, String)", "done": false}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "interface Expression {\n}\n\nclass Bank {\n  Money reduce(Expression source, String to) {\n    return Money.dollar(10);\n  }\n}\n\nclass Money implements Expression {\n  Expression plus(Money addend) {\n    return new Money(amount + addend.amount, currency);\n  }\n}"},
+      {"kind": "RESULT", "text": "GREEN — reduce는 상수 10달러를 돌려주는 가짜다."}
+    ],
+    "explain": [
+      "빈 인터페이스와 상수 반환으로 구조를 먼저 세운다.",
+      "설계 아이디어(Expression, Bank)가 실행되는 코드로 존재하는 게 이 단계의 성과다.",
+      "가짜라는 걸 잊지 않게 남은 일을 네 항목으로 쪼개 적는다.",
+      "큰 설계를 한 번에 맞추지 않고, 목록으로 분해해 순서대로 갚는 방식이다."
+    ],
+    "highlight": "$5 + $5 = $10 완료(가짜). Return Money from $5 + $5 등 추가."
+  },
+  {
+    "id": "plus_returns_sum_red",
+    "title": "plus는 Sum을 반환해야 한다",
+    "phase": "red",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "Money rounding?", "done": false},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "$5 + $5 = $10", "done": true},
+      {"text": "Return Money from $5 + $5", "done": false},
+      {"text": "Bank.reduce(Money)", "done": false},
+      {"text": "Reduce Money with conversion", "done": false},
+      {"text": "Reduce(Bank, String)", "done": false}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testPlusReturnsSum() {\n  Money five = Money.dollar(5);\n  Expression result = five.plus(five);\n  Sum sum = (Sum) result;\n  assertEquals(five, sum.augend);\n  assertEquals(five, sum.addend);\n}"},
+      {"kind": "RESULT", "text": "RED — Sum 클래스가 없다."}
+    ],
+    "explain": [
+      "구현 구조를 직접 들여다보는 테스트다. 벡도 오래 남길 테스트는 아니라고 본다.",
+      "지금은 다음 설계 단계로 넘어가는 발판으로 쓴다.",
+      "plus가 즉시 더하지 않고 피연산자를 보관해야 다중 통화 환산이 가능해진다.",
+      "덧셈을 '나중에 계산할 식'으로 미루는 게 이 장의 핵심 아이디어다."
+    ],
+    "highlight": "즉시 덧셈 → 지연된 식으로 전환하는 테스트."
+  },
+  {
+    "id": "sum_expression_green",
+    "title": "Sum 클래스 도입",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "Money rounding?", "done": false},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "$5 + $5 = $10", "done": true},
+      {"text": "Return Money from $5 + $5", "done": true},
+      {"text": "Bank.reduce(Money)", "done": false},
+      {"text": "Reduce Money with conversion", "done": false},
+      {"text": "Reduce(Bank, String)", "done": false}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "class Sum implements Expression {\n  Money augend;\n  Money addend;\n\n  Sum(Money augend, Money addend) {\n    this.augend = augend;\n    this.addend = addend;\n  }\n}\n\nclass Money implements Expression {\n  Expression plus(Money addend) {\n    return new Sum(this, addend);\n  }\n}"},
+      {"kind": "RESULT", "text": "GREEN"}
+    ],
+    "explain": [
+      "Money와 Sum이 둘 다 Expression이다. 값도 식이고, 합도 식이다.",
+      "Composite 구조가 테스트 압력으로 자연스럽게 나왔다.",
+      "plus는 이제 계산하지 않고 트리를 만든다. 계산은 reduce가 맡는다.",
+      "'무엇을' 과 '언제 계산할지'를 분리한 것이 다중 통화의 해법이다."
+    ],
+    "highlight": "Return Money from $5 + $5 완료. Sum + Expression 컴포지트 완성."
+  },
+  {
+    "id": "bank_reduce_sum_green",
+    "title": "reduce를 Expression으로 옮긴다",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "Money rounding?", "done": false},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "$5 + $5 = $10", "done": true},
+      {"text": "Return Money from $5 + $5", "done": true},
+      {"text": "Bank.reduce(Money)", "done": true},
+      {"text": "Reduce Money with conversion", "done": false},
+      {"text": "Reduce(Bank, String)", "done": true},
+      {"text": "Money.reduce", "done": false}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testReduceSum() {\n  Expression sum = new Sum(Money.dollar(3), Money.dollar(4));\n  Bank bank = new Bank();\n  Money result = bank.reduce(sum, \"USD\");\n  assertEquals(Money.dollar(7), result);\n}\n\npublic void testReduceMoney() {\n  Bank bank = new Bank();\n  Money result = bank.reduce(Money.dollar(1), \"USD\");\n  assertEquals(Money.dollar(1), result);\n}"},
+      {"kind": "IMPL", "text": "interface Expression {\n  Money reduce(Bank bank, String to);\n}\n\nclass Sum implements Expression {\n  public Money reduce(Bank bank, String to) {\n    int amount = augend.amount + addend.amount;\n    return new Money(amount, to);\n  }\n}\n\nclass Money implements Expression {\n  public Money reduce(Bank bank, String to) {\n    return this;\n  }\n}\n\nclass Bank {\n  Money reduce(Expression source, String to) {\n    return source.reduce(this, to);\n  }\n}"},
+      {"kind": "RESULT", "text": "RED → GREEN"}
+    ],
+    "explain": [
+      "Bank 안에서 타입을 검사해 분기하는 코드를 만들지 않는다.",
+      "대신 각 Expression이 스스로 reduce하고, Bank는 위임만 한다. 다형성이 조건문을 대체한다.",
+      "Money.reduce는 자기 자신을 돌려주는 것으로 시작한다. 환산은 다음 단계 일이다.",
+      "Bank를 인자로 넘겨 두면 환율 조회가 필요해질 때 바꿀 코드가 한 곳이다."
+    ],
+    "highlight": "Bank.reduce(Money), Reduce(Bank, String) 완료. Money.reduce 추가."
+  },
+  {
+    "id": "reduce_with_conversion_green",
+    "title": "환율로 환산하기 (2 CHF → 1 USD)",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "Money rounding?", "done": false},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "$5 + $5 = $10", "done": true},
+      {"text": "Return Money from $5 + $5", "done": true},
+      {"text": "Bank.reduce(Money)", "done": true},
+      {"text": "Reduce Money with conversion", "done": true},
+      {"text": "Reduce(Bank, String)", "done": true},
+      {"text": "Money.reduce", "done": true}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testReduceMoneyDifferentCurrency() {\n  Bank bank = new Bank();\n  bank.addRate(\"CHF\", \"USD\", 2);\n  Money result = bank.reduce(Money.franc(2), \"USD\");\n  assertEquals(Money.dollar(1), result);\n}\n\npublic void testIdentityRate() {\n  assertEquals(1, new Bank().rate(\"USD\", \"USD\"));\n}"},
+      {"kind": "IMPL", "text": "class Money implements Expression {\n  public Money reduce(Bank bank, String to) {\n    int rate = bank.rate(currency, to);\n    return new Money(amount / rate, to);\n  }\n}\n\nclass Bank {\n  private Hashtable rates = new Hashtable();\n\n  void addRate(String from, String to, int rate) {\n    rates.put(new Pair(from, to), new Integer(rate));\n  }\n  int rate(String from, String to) {\n    if (from.equals(to)) return 1;\n    return ((Integer) rates.get(new Pair(from, to))).intValue();\n  }\n}"},
+      {"kind": "RESULT", "text": "RED → GREEN"}
+    ],
+    "explain": [
+      "환율 테이블의 키는 통화 쌍이라, equals와 hashCode를 가진 작은 Pair 클래스를 만든다.",
+      "Pair는 테스트가 직접 다루지 않는 순수 구현 도우미다. 테스트 없이 만드는 예외 사례로 벡이 언급한다.",
+      "USD→USD는 1이어야 한다. 항등 환율을 별도 테스트로 못박는다.",
+      "정수 나눗셈이라 반올림 문제가 남는데, 'Money rounding?' 항목으로 계속 미룬다."
+    ],
+    "highlight": "Reduce Money with conversion, Money.reduce 완료. Bank가 환율표를 가짐."
+  },
+  {
+    "id": "mixed_addition_red",
+    "title": "$5 + 10 CHF — 목표 테스트",
+    "phase": "red",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": false},
+      {"text": "Money rounding?", "done": false},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "$5 + $5 = $10", "done": true},
+      {"text": "Return Money from $5 + $5", "done": true},
+      {"text": "Bank.reduce(Money)", "done": true},
+      {"text": "Reduce Money with conversion", "done": true},
+      {"text": "Reduce(Bank, String)", "done": true},
+      {"text": "Money.reduce", "done": true}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testMixedAddition() {\n  Expression fiveBucks = Money.dollar(5);\n  Expression tenFrancs = Money.franc(10);\n  Bank bank = new Bank();\n  bank.addRate(\"CHF\", \"USD\", 2);\n  Money result = bank.reduce(fiveBucks.plus(tenFrancs), \"USD\");\n  assertEquals(Money.dollar(10), result);\n}"},
+      {"kind": "RESULT", "text": "RED — Expression에 plus가 없고, Sum이 Money 필드를 요구한다."}
+    ],
+    "explain": [
+      "맨 처음 적어 둔 항목이 드디어 실행 가능한 테스트가 된다.",
+      "선언 타입을 Money가 아니라 Expression으로 쓴 것이 의도적이다. 인터페이스를 밀어붙인다.",
+      "그러면 plus는 Expression에 있어야 하고, Sum의 필드도 Expression이어야 한다.",
+      "테스트를 이상적인 형태로 먼저 쓰고 코드를 거기에 맞추는 순서다."
+    ],
+    "highlight": "Part I의 원래 목표 테스트가 처음으로 컴파일 시도된다."
+  },
+  {
+    "id": "mixed_addition_green",
+    "title": "Expression에 plus를 올려 초록",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "$5 + $5 = $10", "done": true},
+      {"text": "Return Money from $5 + $5", "done": true},
+      {"text": "Bank.reduce(Money)", "done": true},
+      {"text": "Reduce Money with conversion", "done": true},
+      {"text": "Reduce(Bank, String)", "done": true},
+      {"text": "Money.reduce", "done": true}
+    ],
+    "code": [
+      {"kind": "IMPL", "text": "interface Expression {\n  Money reduce(Bank bank, String to);\n  Expression plus(Expression addend);\n}\n\nclass Sum implements Expression {\n  Expression augend;\n  Expression addend;\n\n  public Money reduce(Bank bank, String to) {\n    int amount = augend.reduce(bank, to).amount\n               + addend.reduce(bank, to).amount;\n    return new Money(amount, to);\n  }\n}"},
+      {"kind": "RESULT", "text": "GREEN — $5 + 10 CHF 가 2:1 환율로 $10 이 된다."}
+    ],
+    "explain": [
+      "Sum.reduce가 피연산자를 먼저 각각 reduce한 뒤 더한다. 재귀 구조가 완성된다.",
+      "덧셈을 미뤄 둔 덕분에 환산 시점을 Bank가 정할 수 있게 됐다.",
+      "필드 타입을 Money에서 Expression으로 넓히는 것만으로 임의 깊이의 식이 지원된다.",
+      "첫 화면에 적었던 한 줄을 여기서 지운다. 목록 하나가 전체 설계를 끌고 온 셈이다."
+    ],
+    "highlight": "$5 + 10 CHF = $10 if rate is 2:1 완료. Sum이 재귀적으로 환산."
+  },
+  {
+    "id": "sum_plus_money_green",
+    "title": "Sum도 plus를 지원한다",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "Sum.plus", "done": true},
+      {"text": "Expression.times", "done": false}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testSumPlusMoney() {\n  Expression fiveBucks = Money.dollar(5);\n  Expression tenFrancs = Money.franc(10);\n  Bank bank = new Bank();\n  bank.addRate(\"CHF\", \"USD\", 2);\n  Expression sum = new Sum(fiveBucks, tenFrancs).plus(fiveBucks);\n  Money result = bank.reduce(sum, \"USD\");\n  assertEquals(Money.dollar(15), result);\n}"},
+      {"kind": "IMPL", "text": "class Sum implements Expression {\n  public Expression plus(Expression addend) {\n    return new Sum(this, addend);\n  }\n}"},
+      {"kind": "RESULT", "text": "RED → GREEN"}
+    ],
+    "explain": [
+      "Money에만 있던 plus를 Sum에도 채워 인터페이스를 완성한다.",
+      "구현이 Money의 것과 한 글자도 다르지 않다. 나중에 상위 타입으로 올릴 후보다.",
+      "합에 다시 더할 수 있게 되면서 식이 임의로 중첩된다.",
+      "보드도 남은 항목만 남겨 정리한다."
+    ],
+    "highlight": "Sum.plus 완료. Expression.times 추가."
+  },
+  {
+    "id": "sum_times_green",
+    "title": "식에 곱셈까지",
+    "phase": "green",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "Sum.plus", "done": true},
+      {"text": "Expression.times", "done": true}
+    ],
+    "code": [
+      {"kind": "TEST", "text": "public void testSumTimes() {\n  Expression fiveBucks = Money.dollar(5);\n  Expression tenFrancs = Money.franc(10);\n  Bank bank = new Bank();\n  bank.addRate(\"CHF\", \"USD\", 2);\n  Expression sum = new Sum(fiveBucks, tenFrancs).times(2);\n  Money result = bank.reduce(sum, \"USD\");\n  assertEquals(Money.dollar(20), result);\n}"},
+      {"kind": "IMPL", "text": "interface Expression {\n  Money reduce(Bank bank, String to);\n  Expression plus(Expression addend);\n  Expression times(int multiplier);\n}\n\nclass Sum implements Expression {\n  public Expression times(int multiplier) {\n    return new Sum(augend.times(multiplier),\n                   addend.times(multiplier));\n  }\n}"},
+      {"kind": "RESULT", "text": "GREEN"}
+    ],
+    "explain": [
+      "times를 Expression 인터페이스로 올리면 Money와 Sum이 같은 계약을 갖는다.",
+      "Sum.times는 두 피연산자에 곱셈을 분배한다. 컴포지트 재귀의 교과서적 형태다.",
+      "여기서 Expression이 (값, +, *) 을 갖춘 작은 산술 언어가 된다.",
+      "구현 클래스가 아니라 인터페이스로 코드를 쓰는 습관이 이 마무리를 가능하게 했다."
+    ],
+    "highlight": "Expression.times 완료. Expression 인터페이스 확정."
+  },
+  {
+    "id": "money_retrospective",
+    "title": "회고 — 남긴 것과 배운 것",
+    "phase": "todo",
+    "todos": [
+      {"text": "$5 + 10 CHF = $10 if rate is 2:1", "done": true},
+      {"text": "Money rounding?", "done": false},
+      {"text": "hashCode()", "done": false},
+      {"text": "Equal null", "done": false},
+      {"text": "Equal object", "done": false},
+      {"text": "Money/Expression duplication", "done": false}
+    ],
+    "code": [
+      {"kind": "NOTE", "text": "최종 구조:\n  Expression  ← reduce(Bank, String) / plus(Expression) / times(int)\n  Money  implements Expression   (amount, currency, 팩터리 dollar/franc)\n  Sum    implements Expression   (augend, addend)\n  Bank                           (rates, addRate, reduce)"}
+    ],
+    "explain": [
+      "남은 항목은 일부러 남긴 것이다. 필요가 생기지 않았기 때문에 하지 않았다.",
+      "테스트가 없어서 못 지운 코드는 없었고, 매 단계 초록으로 되돌릴 수 있었다.",
+      "반복된 리듬은 하나다: 실패하는 테스트 → 최소 구현 → 중복 제거 → 목록 갱신.",
+      "다음 단계가 궁금하면 Part II(xUnit 직접 만들기)와 Part III(패턴)로 이어진다."
+    ],
+    "highlight": "Money 예제 종료. 남은 to-do는 '아직 필요 없음'의 기록."
+  }
+]
