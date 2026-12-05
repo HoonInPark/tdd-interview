@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -22,6 +22,10 @@ class Session:
     completed: bool
     summary: str
     created_at: str = ""
+    repo_url: str = ""
+    runtime: str = ""
+    starting_ref: str = ""
+    interview: dict = field(default_factory=dict)
 
     def to_json(self) -> dict:
         return {
@@ -32,11 +36,17 @@ class Session:
             "created_at": self.created_at or self.updated_at,
             "completed": self.completed,
             "summary": self.summary,
+            "repo_url": self.repo_url,
+            "runtime": self.runtime,
+            "starting_ref": self.starting_ref,
+            "interview": dict(self.interview or {}),
         }
 
     @staticmethod
     def from_json(data: dict) -> "Session":
         updated = str(data.get("updated_at", ""))
+        raw_interview = data.get("interview")
+        interview = dict(raw_interview) if isinstance(raw_interview, dict) else {}
         return Session(
             id=str(data["id"]),
             agent_id=str(data["agent_id"]),
@@ -45,6 +55,10 @@ class Session:
             created_at=str(data.get("created_at") or updated),
             completed=bool(data.get("completed", False)),
             summary=str(data.get("summary", "")),
+            repo_url=str(data.get("repo_url", "")),
+            runtime=str(data.get("runtime", "")),
+            starting_ref=str(data.get("starting_ref", "")),
+            interview=interview,
         )
 
 
@@ -61,7 +75,12 @@ def _now() -> tuple[str, str]:
     return compact, iso
 
 
-def create(cwd: str) -> Session:
+def create(
+    cwd: str,
+    repo_url: str = "",
+    starting_ref: str = "",
+    runtime: str = "cloud",
+) -> Session:
     root = session_root()
     root.mkdir(parents=True, exist_ok=True)
     compact, iso = _now()
@@ -76,6 +95,9 @@ def create(cwd: str) -> Session:
         created_at=iso,
         completed=False,
         summary="(미작성)",
+        repo_url=repo_url,
+        runtime=runtime,
+        starting_ref=starting_ref,
     )
     save(session)
     return session

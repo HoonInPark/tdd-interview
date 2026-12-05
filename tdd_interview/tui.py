@@ -1,17 +1,28 @@
 from __future__ import annotations
 
+import queue
 import sys
+import threading
 from datetime import datetime, timezone
 from typing import Iterable
 
 from prompt_toolkit.completion import Completer, Completion
 
 from tdd_interview.session import Session, same_cwd
+from tdd_interview.todo import TodoBoard, board_rows, header_line, render_board
 
 SLASH_COMMANDS: tuple[tuple[str, str], ...] = (
+    ("/todo", "프로젝트 To-do 대시보드 (add/done/undone)"),
+    ("/tutorial", "켄트 벡 Money 예제를 단계로 봅니다"),
     ("/resume", "저장된 세션을 이어갑니다"),
     ("/quit", "이 인터뷰를 끝냅니다"),
     ("/help", "명령을 보여 줍니다"),
+)
+
+TODO_SUBCOMMANDS: tuple[tuple[str, str], ...] = (
+    ("/todo add ", "할 일을 추가합니다"),
+    ("/todo done ", "항목을 완료로 표시합니다"),
+    ("/todo undone ", "완료를 되돌립니다"),
 )
 
 
@@ -77,12 +88,15 @@ class SlashCompleter(Completer):
         if not text.startswith("/"):
             return
         prefix = text.lower()
-        for command, description in SLASH_COMMANDS:
+        commands = SLASH_COMMANDS
+        if prefix.startswith("/todo"):
+            commands = TODO_SUBCOMMANDS + SLASH_COMMANDS
+        for command, description in commands:
             if command.startswith(prefix):
                 yield Completion(
                     command,
                     start_position=-len(text),
-                    display=command,
+                    display=command.rstrip(),
                     display_meta=description,
                 )
 
@@ -247,3 +261,262 @@ def pick_session_interactive(
     )
     app.run()
     return state["result"]
+
+
+INTERVIEW_STYLE = {
+    "todo-title": "fg:ansiblue bold",
+    "todo-rule": "fg:ansigray",
+    "todo-open-header": "fg:ansiyellow bold",
+    "todo-done-header": "fg:ansigreen bold",
+    "todo-open": "",
+    "todo-done": "fg:ansigray",
+    "todo-empty": "fg:ansigray italic",
+    "conv-user": "fg:ansicyan",
+    "conv-assistant": "",
+    "conv-system": "fg:ansiyellow",
+    "status": "fg:ansigray",
+    "prompt": "fg:ansicyan bold",
+}
+
+
+class InterviewUI:
+    """Kent Beck to-do dashboard pinned above the live interview."""
+
+    def __init__(self, board: TodoBoard, label: str):
+        self.board = board
+        self.label = label
+        self.conversation: list[tuple[str, str]] = []
+        self.busy = False
+        self.live = is_tty()
+        self.closed = False
+        self.queue: queue.Queue[str | None] = queue.Queue()
+        self.app = None
+        self.thread: threading.Thread | None = None
+        self.buffer = None
+
+    def __enter__(self) -> "InterviewUI":
+        if self.live:
+            self._start()
+        else:
+            sys.stdout.write(render_board(self.board, self.label) + "\n")
+            sys.stdout.flush()
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close(final=True)
+
+    def _build_app(self, *, input=None, output=None):
+        from prompt_toolkit.application import Application
+        from prompt_toolkit.buffer import Buffer
+        from prompt_toolkit.key_binding import KeyBindings
+        from prompt_toolkit.layout import HSplit, Layout, VSplit, Window
+        from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
+        from prompt_toolkit.layout.dimension import Dimension
+        from prompt_toolkit.styles import Style
+
+        self.buffer = Buffer(
+            completer=SlashCompleter(),
+            complete_while_typing=True,
+            multiline=False,
+        )
+        bindings = KeyBindings()
+
+        @bindings.add("enter")
+        def _enter(event) -> None:
+            if self.busy:
+                return
+            text = event.app.current_buffer.text
+            event.app.current_buffer.reset()
+            self.queue.put(text)
+
+        @bindings.add("c-c")
+        @bindings.add("c-d")
+        def _eof(event) -> None:
+            self.queue.put(None)
+            event.app.exit()
+
+        @bindings.add("c-l")
+        def _refresh(event) -> None:
+            event.app.invalidate()
+
+        todo_window = Window(
+            content=FormattedTextControl(self._todo_fragments),
+            height=lambda: Dimension(
+                min=4,
+                max=16,
+                preferred=min(16, 2 + len(board_rows(self.board))),
+            ),
+            wrap_lines=True,
+            dont_extend_height=True,
+        )
+        conv_window = Window(
+            content=FormattedTextControl(self._conversation_fragments),
+            wrap_lines=True,
+            get_vertical_scroll=lambda _window: 10**9,
+        )
+        status_window = Window(
+            content=FormattedTextControl(self._status_fragments),
+            height=1,
+        )
+        input_window = Window(
+            content=BufferControl(buffer=self.buffer, focusable=True),
+            height=1,
+        )
+        prompt_row = VSplit(
+            [
+                Window(
+                    content=FormattedTextControl(
+                        lambda: [("class:prompt", "› ")]
+                    ),
+                    width=2,
+                    dont_extend_width=True,
+                ),
+                input_window,
+            ],
+            height=1,
+        )
+        root = HSplit(
+            [
+                todo_window,
+                Window(height=1, char="─", style="class:todo-rule"),
+                conv_window,
+                Window(height=1, char="─", style="class:todo-rule"),
+                status_window,
+                prompt_row,
+            ]
+        )
+        kwargs = {
+            "layout": Layout(root, focused_element=input_window),
+            "key_bindings": bindings,
+            "full_screen": True,
+            "mouse_support": False,
+            "style": Style.from_dict(INTERVIEW_STYLE),
+        }
+        if input is not None:
+            kwargs["input"] = input
+        if output is not None:
+            kwargs["output"] = output
+        return Application(**kwargs)
+
+    def _start(self) -> None:
+        self.closed = False
+        self.queue = queue.Queue()
+        self.app = self._build_app()
+        self.thread = threading.Thread(
+            target=self.app.run,
+            name="tdd-todo-dashboard",
+            daemon=True,
+        )
+        self.thread.start()
+
+    def _todo_fragments(self) -> list[tuple[str, str]]:
+        title = header_line(self.board, self.label)
+        out: list[tuple[str, str]] = [
+            ("class:todo-title", title + "\n"),
+            ("class:todo-rule", "─" * min(72, max(24, len(title))) + "\n"),
+        ]
+        styles = {
+            "open_header": "class:todo-open-header",
+            "done_header": "class:todo-done-header",
+            "open": "class:todo-open",
+            "done": "class:todo-done",
+            "empty": "class:todo-empty",
+        }
+        for kind, text in board_rows(self.board):
+            out.append((styles[kind], text + "\n"))
+        return out
+
+    def _conversation_fragments(self) -> list[tuple[str, str]]:
+        if not self.conversation:
+            return [
+                (
+                    "class:conv-system",
+                    "켄트 벡 To-do 대시보드가 위에 고정되어 있습니다. "
+                    "테스트 명세를 쓰거나 /todo add 로 항목을 넣으세요.\n",
+                )
+            ]
+        styles = {
+            "user": "class:conv-user",
+            "system": "class:conv-system",
+            "assistant": "class:conv-assistant",
+        }
+        prefixes = {"user": "› ", "system": "· "}
+        out: list[tuple[str, str]] = []
+        for role, text in self.conversation:
+            prefix = prefixes.get(role, "")
+            out.append((styles.get(role, "class:conv-assistant"), prefix + text.rstrip() + "\n\n"))
+        return out
+
+    def _status_fragments(self) -> list[tuple[str, str]]:
+        if self.busy:
+            msg = "실행 중…  To-do 대시보드는 위에 고정되어 있습니다"
+        else:
+            msg = "enter 전송  ·  /todo add  ·  /todo done  ·  /resume  ·  /tutorial  ·  /quit"
+        return [("class:status", msg)]
+
+    def close(self, final: bool = False) -> None:
+        if self.app is not None:
+            try:
+                self.app.exit()
+            except Exception:
+                pass
+            if self.thread is not None:
+                self.thread.join(timeout=2)
+            self.app = None
+            self.thread = None
+        already = self.closed
+        self.closed = True
+        if final and self.live and not already:
+            sys.stdout.write("\n" + render_board(self.board, self.label) + "\n")
+            sys.stdout.flush()
+
+    def reopen(self) -> None:
+        if self.live:
+            self._start()
+
+    def refresh(self) -> None:
+        if self.live and self.app is not None:
+            self.app.invalidate()
+        elif not self.live:
+            sys.stdout.write("\n" + render_board(self.board, self.label) + "\n")
+            sys.stdout.flush()
+
+    def print_assistant(self, text: str) -> None:
+        if not text:
+            return
+        self.conversation.append(("assistant", text))
+        if self.live and self.app is not None:
+            self.app.invalidate()
+            return
+        sys.stdout.write(text)
+        if not text.endswith("\n"):
+            sys.stdout.write("\n")
+        sys.stdout.flush()
+
+    def print_system(self, text: str) -> None:
+        if not text:
+            return
+        self.conversation.append(("system", text))
+        if self.live and self.app is not None:
+            self.app.invalidate()
+            return
+        print(text)
+
+    def set_busy(self, busy: bool) -> None:
+        self.busy = busy
+        if self.live and self.app is not None:
+            self.app.invalidate()
+
+    def read_line(self) -> str:
+        if not self.live:
+            sys.stdout.write("\n" + render_board(self.board, self.label) + "\n")
+            sys.stdout.flush()
+            return read_line()
+        line = self.queue.get()
+        if line is None:
+            raise EOFError
+        if line.strip():
+            self.conversation.append(("user", line))
+            if self.app is not None:
+                self.app.invalidate()
+        return line
